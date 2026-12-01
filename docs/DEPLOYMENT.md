@@ -161,7 +161,7 @@ Ordinary restarts seed only empty databases. They do not replace metadata in a p
 
 ## PostgreSQL compatibility and major upgrades
 
-PostgreSQL 18 is the default. CI tests migrations, catalog seeding and the API integration suite on PostgreSQL 16, 17 and 18. Current pinned image versions are in `compose.yaml` and `.github/workflows/ci.yml`.
+PostgreSQL 18 is the default. The CI matrix covers migrations, catalog seeding and the API integration suite on PostgreSQL 16, 17, 18 and 19. Current pinned image versions are in `compose.yaml` and `.github/workflows/ci.yml`.
 
 The PostgreSQL 18 image stores data under `/var/lib/postgresql/18/docker` and mounts `/var/lib/postgresql`. The Compose volume is `postgres18-data`. Older installations may use a different volume, such as `postgres-data` mounted at `/var/lib/postgresql/data`.
 

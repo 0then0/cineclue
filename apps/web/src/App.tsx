@@ -1,6 +1,7 @@
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type {
   ArchivePage,
+  DailyRecord,
   Difficulty,
   GameView,
   HintKind,
@@ -35,7 +36,7 @@ import { usePlayerSession } from "./player-session.ts";
 import { readRecords, readStoredRecords, recordsKey, saveRecord } from "./records.ts";
 import { shareText } from "./results.ts";
 import { Search } from "./Search.tsx";
-import { StatsDialog } from "./StatsDialog.tsx";
+import { type AccountStats, StatsDialog } from "./StatsDialog.tsx";
 import { Tips } from "./Tips.tsx";
 import {
   invalidMiniAppChallenge,
@@ -128,6 +129,8 @@ function GameApp({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const [records, setRecords] = useState(() => readRecords(storageKey));
+  const [accountStats, setAccountStats] = useState<AccountStats>({ status: "loading" });
+  const [completedDailyId, setCompletedDailyId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const builder = path === "/challenge";
@@ -160,16 +163,57 @@ function GameApp({
   );
   const t = dictionaries[locale];
   const requestId = useRef(0);
+  const statsRequest = useRef<AbortController | null>(null);
   const gameApi = useCallback(
-    <T,>(endpoint: string, body?: unknown) =>
-      api<T>(endpoint, body, { player: player ?? "guest", miniApp: miniAppCredential }).catch(
-        (error) => {
-          if (error instanceof HttpError && error.code === "session_changed") refresh(true);
-          throw error;
-        },
-      ),
+    <T,>(endpoint: string, body?: unknown, signal?: AbortSignal) =>
+      api<T>(endpoint, body, {
+        player: player ?? "guest",
+        miniApp: miniAppCredential,
+        signal,
+      }).catch((error) => {
+        if (!signal?.aborted && error instanceof HttpError && error.code === "session_changed") {
+          refresh(true);
+        }
+        throw error;
+      }),
     [miniAppCredential, player, refresh],
   );
+  const loadAccountStats = useCallback(() => {
+    statsRequest.current?.abort();
+    const request = new AbortController();
+    statsRequest.current = request;
+    setAccountStats({ status: "loading" });
+    void gameApi<{ records: DailyRecord[] }>("/daily/stats", undefined, request.signal).then(
+      ({ records }) => {
+        if (!request.signal.aborted) setAccountStats({ status: "ready", records });
+      },
+      () => {
+        if (!request.signal.aborted) setAccountStats({ status: "error" });
+      },
+    );
+  }, [gameApi]);
+  useEffect(() => {
+    const cancel = () => statsRequest.current?.abort();
+    if (!player || !showStats) return cancel;
+    loadAccountStats();
+    const resume = () => {
+      if (!document.hidden) loadAccountStats();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
+    bridge?.onEvent?.("activated", resume);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
+      bridge?.offEvent?.("activated", resume);
+    };
+  }, [bridge, loadAccountStats, player, showStats]);
+  useEffect(() => {
+    if (completedDailyId && !authPending) loadAccountStats();
+  }, [authPending, completedDailyId, loadAccountStats]);
   const persistDailyResult = useCallback(
     (value: GameView, id: number) => {
       if (value.mode !== "daily" || value.status === "playing" || !value.date) return;
@@ -321,7 +365,6 @@ function GameApp({
           value = await gameApi<GameView>(endpoint);
         }
         if (id === requestId.current) {
-          // A completed board fetched from another client stays out of local statistics.
           if (!player) persistDailyResult(value, id);
           if (value.mode === "unlimited") {
             const active = unlimitedSession.current;
@@ -392,12 +435,13 @@ function GameApp({
       .catch(() => {});
     return () => controller.abort();
   }, []);
+  const trackTime = !isArchive || showStats;
   useEffect(() => {
-    if (isArchive) return;
+    if (!trackTime) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [isArchive]);
+  }, [trackTime]);
   useEffect(() => {
     if (
       game?.mode === "daily" &&
@@ -432,7 +476,8 @@ function GameApp({
         movieId: movie.id,
         ...(game.mode === "daily" || game.mode === "archive" ? { gameId: game.id } : {}),
       });
-      persistDailyResult(value, id);
+      if (!player) persistDailyResult(value, id);
+      else if (value.mode === "daily" && value.status !== "playing") setCompletedDailyId(value.id);
       if (id === requestId.current) {
         setGame(value);
         if (value.status === "won" && game.status === "playing") setCelebration(value.id);
@@ -544,6 +589,7 @@ function GameApp({
     setAuthPending(true);
     setAuthMessage(null);
     setShowStats(false);
+    statsRequest.current?.abort();
     try {
       if (player) {
         update(await gameApi<PlayerSession>("/auth/logout", {}));
@@ -1077,6 +1123,7 @@ function GameApp({
       {showHelp && <HelpDialog t={t} onClose={() => setShowHelp(false)} />}
       {showStats && (
         <StatsDialog
+          account={player ? { state: accountStats, onRetry: loadAccountStats } : undefined}
           records={records}
           t={t}
           storageKey={storageKey}

@@ -137,17 +137,20 @@ type ClaimIssue = {
   code: string;
   receivedType?: string;
 };
+type OidcFailureDetails = {
+  upstreamStatus?: number;
+  upstreamCode?: z.infer<typeof tokenErrorCode>;
+  claimIssues?: ClaimIssue[];
+};
 
 export class TelegramOidcFailure extends ApiError {
-  constructor(
-    readonly reason: OidcFailureReason,
-    readonly details: {
-      upstreamStatus?: number;
-      upstreamCode?: z.infer<typeof tokenErrorCode>;
-      claimIssues?: ClaimIssue[];
-    } = {},
-  ) {
+  readonly reason: OidcFailureReason;
+  readonly details: OidcFailureDetails;
+
+  constructor(reason: OidcFailureReason, details: OidcFailureDetails = {}) {
     super(401, "telegram_invalid");
+    this.reason = reason;
+    this.details = details;
   }
 }
 

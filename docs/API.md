@@ -18,6 +18,7 @@ Mini App requests send `X-CineClue-Mini-App: guest` before sign-in or `X-CineClu
 ## Daily
 
 - `GET /daily` creates or resumes the current UTC Daily session for the guest browser or verified Telegram player. Both Telegram login flows use the same current Daily for that player.
+- `GET /daily/stats` returns the verified Telegram player's completed Daily history, most recent UTC date first. The response is `{ "records": [{ "date": "2026-10-21", "won": true, "attempts": 2 }] }`, with one record per puzzle date. The endpoint returns `401 telegram_sign_in_required` for guests and uses `Cache-Control: no-store`.
 - `POST /daily/guess` submits `{ "movieId": "Q25188", "gameId": "<session UUID>" }`. The session ID comes from `GET /daily`; missing or outdated identity is rejected with `409 daily_expired`. For older clients, a quoted `If-Match` session ID is still accepted when `gameId` is absent. When both are present, `gameId` takes precedence. It returns the updated session.
 
 The session ID prevents a tab from submitting yesterday's guess into today's puzzle. A stale session ID returns `409 daily_expired`; a malformed JSON `gameId` returns `400 invalid_input`.
@@ -77,7 +78,7 @@ The shared database-backed limit allows 60 mutations per remote IP per minute. A
 Errors use `{ "error": "code" }`:
 
 - **400:** `invalid_input`, `invalid_json`.
-- **401:** `telegram_invalid`, `telegram_init_expired`.
+- **401:** `telegram_invalid`, `telegram_init_expired`, `telegram_sign_in_required`.
 - **403:** `invalid_origin`.
 - **404:** `not_found`, `archive_unavailable`.
 - **405:** `method_not_allowed`.

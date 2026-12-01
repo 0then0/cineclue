@@ -39,7 +39,7 @@ const en = {
   telegram_sign_out: "Sign out",
   telegram_signed_in: "Signed in with Telegram",
   telegram_daily_note:
-    "Today’s Daily follows your Telegram account on the website and in the Mini App. Daily statistics stay here.",
+    "Your Daily game and account statistics are shared between the website and the Telegram Mini App.",
   telegram_guest_daily:
     "You’re playing your Telegram Daily. Sign out to return to your guest game here.",
   telegram_cancelled: "Telegram sign-in was cancelled.",
@@ -183,6 +183,12 @@ const en = {
   distribution: "Guess distribution",
   noStats: "Finish a Daily to start your statistics.",
   statsNote: "Daily statistics are saved only in this browser.",
+  accountStats: "Telegram account",
+  accountStatsLoading: "Loading account statistics…",
+  accountStatsError: "Could not load account statistics.",
+  localHistory: "Local history",
+  localHistoryEmpty: "No local Daily results.",
+  dailyHistory: "Daily history (UTC)",
   exportHistory: "Export history",
   importHistory: "Import history",
   confirmImport: "Confirm import",
@@ -244,7 +250,7 @@ const ru: Record<keyof typeof en, string> = {
   telegram_sign_out: "Выйти",
   telegram_signed_in: "Вход выполнен через Telegram",
   telegram_daily_note:
-    "Сегодняшняя партия Daily доступна с вашим аккаунтом Telegram на сайте и в Mini App. Статистика Daily хранится здесь.",
+    "Партия и статистика фильма дня по аккаунту доступны на сайте и в Telegram Mini App.",
   telegram_guest_daily:
     "Вы играете в Daily с аккаунтом Telegram. Выйдите, чтобы вернуться к гостевой партии здесь.",
   telegram_cancelled: "Вход через Telegram отменён.",
@@ -388,6 +394,12 @@ const ru: Record<keyof typeof en, string> = {
   distribution: "Распределение попыток",
   noStats: "Завершите фильм дня, чтобы начать статистику.",
   statsNote: "Статистика фильма дня хранится только в этом браузере.",
+  accountStats: "Аккаунт Telegram",
+  accountStatsLoading: "Загружаем статистику аккаунта…",
+  accountStatsError: "Не удалось загрузить статистику аккаунта.",
+  localHistory: "Локальная история",
+  localHistoryEmpty: "Локальных результатов фильма дня пока нет.",
+  dailyHistory: "История фильма дня (UTC)",
   exportHistory: "Экспорт истории",
   importHistory: "Импорт истории",
   confirmImport: "Подтвердить импорт",

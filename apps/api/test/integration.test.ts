@@ -921,7 +921,7 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
       await new Promise<void>((resolve) => limited.close(() => resolve()));
     }
   });
-  it("shares the current Daily between verified website and Mini App logins, with the guest game intact", async () => {
+  it("shares Daily progress and a single result between verified website and Mini App logins", async () => {
     const siteGuest = cookie();
     const miniGuest = cookie();
     const first = (await request("/daily", siteGuest)).data;
@@ -1039,6 +1039,34 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     );
     expect(hint.data.hints.used).toHaveLength(1);
     expect((await request("/daily", siteCookies)).data).toEqual(hint.data);
+    expect((await request("/daily/stats", siteCookies)).data).toEqual({ records: [] });
+
+    const finished = await request(
+      "/daily/guess",
+      miniCookies,
+      { movieId: target_id, gameId: account.id },
+      miniHeaders,
+    );
+    expect(finished.data.status).toBe("won");
+    const history = { records: [{ date: account.date, won: true, attempts: 4 }] };
+    const websiteStats = await request("/daily/stats", siteCookies);
+    expect(websiteStats.r.status).toBe(200);
+    expect(websiteStats.r.headers.get("cache-control")).toBe("no-store");
+    expect(websiteStats.data).toEqual(history);
+    expect((await request("/daily/stats", miniCookies, undefined, miniHeaders)).data).toEqual(
+      history,
+    );
+
+    const cleanVisitor = cookie();
+    const clean = await request("/auth/telegram/mini-app", cleanVisitor, {
+      initData: initData(testUserId),
+    });
+    const cleanCookies = `${cleanVisitor}; ${responseCookie(clean.r, "__Host-cineclue_session")}`;
+    const cleanStats = await request("/daily/stats", cleanCookies, undefined, {
+      "X-CineClue-Mini-App": clean.data.miniAppProof,
+    });
+    expect(cleanStats.data).toEqual(history);
+    expect((await request("/daily/stats", miniCookies)).r.status).toBe(401);
 
     // A new WebView must prove the current Telegram account before it can reuse a stored cookie.
     const launching = { "X-CineClue-Mini-App": "guest" };
@@ -1082,6 +1110,9 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     ).data;
     expect(otherGame.id).not.toBe(account.id);
     expect(otherGame.guesses).toEqual([]);
+    expect(
+      (await request("/daily/stats", `${otherGuest}; ${otherCookie}`, undefined, otherProof)).data,
+    ).toEqual({ records: [] });
     const impersonation = await request(
       "/daily",
       `cineclue_visitor=${site.player.key}`,
@@ -1106,10 +1137,106 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
       "X-CineClue-Player": site.player.key,
     });
     expect(stale.data).toEqual({ error: "session_changed" });
+    const staleStats = await request("/daily/stats", siteCookies, undefined, {
+      "X-CineClue-Player": site.player.key,
+    });
+    expect(staleStats.data).toEqual({ error: "session_changed" });
+    expect((await request("/daily/stats", siteCookies)).r.status).toBe(401);
     const guest = (await request("/daily", siteCookies)).data;
     expect(guest.id).toBe(first.id);
     expect(guest.guesses).toHaveLength(1);
     expect((await request("/daily", miniCookies, undefined, miniHeaders)).data.id).toBe(account.id);
+  });
+
+  it("keeps account Daily wins and losses by UTC date and excludes other players and modes", async () => {
+    const archiveDate = "2001-02-24";
+    const winDate = "2001-02-25";
+    const lossDate = "2001-02-26";
+    const [target, ...misses] = catalog.movies.slice(0, 9);
+    const visitor = cookie();
+    const login = async (id: number, guest = cookie()) => {
+      const { r, data } = await request("/auth/telegram/mini-app", guest, {
+        initData: initData(id),
+      });
+      expect(r.status).toBe(200);
+      const cookies = `${guest}; ${responseCookie(r, "__Host-cineclue_session")}`;
+      const proof = {
+        "X-CineClue-Mini-App": data.miniAppProof,
+        "X-CineClue-Player": data.player.key,
+      };
+      return (path: string, body?: unknown) => request(path, cookies, body, proof);
+    };
+    await pool.query(
+      "INSERT INTO daily_puzzle(puzzle_date,target_id) VALUES($1,$4),($2,$4),($3,$4)",
+      [archiveDate, winDate, lossDate, target.id],
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(`${winDate}T23:59:59.999Z`));
+      const first = await login(testUserId + 10, visitor);
+      const game = (await first("/daily")).data;
+      expect(game.date).toBe(winDate);
+      expect((await first("/daily/stats")).data).toEqual({ records: [] });
+      const win = await first("/daily/guess", { gameId: game.id, movieId: target.id });
+      expect(win.data.status).toBe("won");
+
+      vi.setSystemTime(new Date(`${lossDate}T00:00:00.000Z`));
+      const next = (await first("/daily")).data;
+      expect(next.date).toBe(lossDate);
+      expect(next.id).not.toBe(game.id);
+      expect((await first("/daily/stats")).data).toEqual({
+        records: [{ date: winDate, won: true, attempts: 1 }],
+      });
+      for (const [index, miss] of misses.entries()) {
+        const turn = await first("/daily/guess", { gameId: next.id, movieId: miss.id });
+        expect(turn.data.status).toBe(index === 7 ? "lost" : "playing");
+      }
+
+      const archived = (await first(`/archive/${archiveDate}`, {})).data;
+      const archiveWin = await first(`/archive/${archiveDate}/guess`, {
+        gameId: archived.id,
+        movieId: target.id,
+      });
+      expect(archiveWin.data.status).toBe("won");
+      const challenge = (await first("/challenges", { movieId: target.id })).data;
+      const challengeWin = await first(`/challenges/${challenge.id}/guess`, { movieId: target.id });
+      expect(challengeWin.data.status).toBe("won");
+      const unlimited = (await first("/unlimited", {})).data;
+      const { rows } = await pool.query<{ target_id: string }>(
+        "SELECT target_id FROM game_session WHERE id=$1",
+        [unlimited.id],
+      );
+      const unlimitedWin = await first(`/unlimited/${unlimited.id}/guess`, {
+        movieId: rows[0].target_id,
+      });
+      expect(unlimitedWin.data.status).toBe("won");
+
+      const guest = (await request("/daily", visitor)).data;
+      const guestWin = await request("/daily/guess", visitor, {
+        gameId: guest.id,
+        movieId: target.id,
+      });
+      expect(guestWin.data.status).toBe("won");
+      expect((await request("/daily/stats", visitor)).data).toEqual({
+        error: "telegram_sign_in_required",
+      });
+
+      const second = await login(testUserId + 11);
+      const secondGame = (await second("/daily")).data;
+      expect(secondGame.id).not.toBe(next.id);
+      await second("/daily/guess", { gameId: secondGame.id, movieId: target.id });
+      expect((await second("/daily/stats")).data).toEqual({
+        records: [{ date: lossDate, won: true, attempts: 1 }],
+      });
+      expect((await first("/daily/stats")).data).toEqual({
+        records: [
+          { date: lossDate, won: false, attempts: 8 },
+          { date: winDate, won: true, attempts: 1 },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("cannot finish a superseded OIDC exchange or restore a session after sign-out", async () => {

@@ -7,6 +7,8 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Added
 
+- Telegram accounts share completed Daily history, streaks and guess distribution across the website and Mini App. Local history and JSON transfer are available in Statistics.
+- Added PostgreSQL 19 to the database compatibility matrix.
 - Open CineClue's Daily and spoiler-free Challenge links in a Telegram Main Mini App. Use the same bot for optional website sign-in and today's account Daily. Guest play and local Daily history remain available.
 - Play saved Daily puzzles from past UTC dates in Archive, with resumable progress separate from Daily statistics and history exports.
 - Export completed Daily games from Statistics and import them in another browser with a conflict preview.
@@ -14,6 +16,7 @@ published versions; unreleased changes do not imply a production deployment.
 ### Fixed
 
 - Website sign-in accepts the Telegram profile ID when Telegram sends it as a decimal string.
+- The standalone API starts with Node.js 24 native TypeScript type stripping.
 - The theme picker stays visible and separate from the language picker on mobile screens.
 - Daily guesses send their session identity in JSON so hosting proxies cannot consume the
   conditional header required to submit an answer. Stale games remain rejected; older clients

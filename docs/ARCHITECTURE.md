@@ -40,9 +40,9 @@ Movies, aliases, people, genres, countries, studios and collections use normaliz
 
 Sessions, Daily assignments, challenges, comparisons and redeemed hints are stored on the server. Target attributes are snapshotted so later catalog corrections preserve ongoing games and the current Daily. The seed command backfills snapshots for older sessions before updating facts.
 
-An HttpOnly cookie identifies an anonymous visitor. The browser stores language, theme, Daily statistics and cached image metadata in localStorage. Cooperating tabs serialize statistics writes with Web Locks where available and merge the latest stored records before writing.
+An HttpOnly cookie identifies an anonymous visitor. The browser stores language, theme, local Daily history and cached image metadata in localStorage. Cooperating tabs serialize local history writes with Web Locks where available and merge the latest stored records before writing.
 
-Both Telegram flows create a CineClue session. PostgreSQL stores one current token hash and expiry per browser visitor and revokes the session on sign-out. The verified Telegram user ID and bot identify the current Daily owner. Challenge, Archive and Unlimited use client-scoped ownership for signed-in players. Each player has separate local history. The client saves a signed-in Daily completion when it receives the result of the finishing guess.
+Both Telegram flows create a CineClue session. PostgreSQL stores one current token hash and expiry per browser visitor and revokes the session on sign-out. The verified Telegram user ID and bot identify the Daily owner. Account statistics read the owner's completed Daily sessions and count their guesses by puzzle date. Both clients calculate streaks and the guess distribution from those results. Challenge, Archive and Unlimited use client-scoped ownership for signed-in players. Guest results, legacy local records and JSON imports and exports use the existing browser storage keys.
 
 ## Runtime boundaries
 

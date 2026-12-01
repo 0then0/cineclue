@@ -208,6 +208,10 @@ export function createHandler(
       }
       const visitor = localGameOwner(guest, player?.key);
       const dailyVisitor = player?.key ?? guest;
+      if (method === "GET" && path === "/api/daily/stats") {
+        if (!player) throw new ApiError(401, "telegram_sign_in_required");
+        return send(200, { records: await games.dailyRecords(player.key) });
+      }
       if (method === "GET" && path === "/api/daily") {
         return send(200, await games.daily(dailyVisitor));
       }

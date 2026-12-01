@@ -917,6 +917,33 @@ footer {
   font-size: 11px;
   line-height: 1.6;
 }
+.stats-dialog > [role="alert"] {
+  color: var(--danger);
+}
+.stats-scope {
+  justify-content: flex-start;
+}
+.stats-history {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 13px;
+}
+.stats-history summary {
+  cursor: pointer;
+}
+.stats-history ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.stats-history li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
 .history-transfer {
   border-top: 1px solid var(--line);
   margin-top: 16px;

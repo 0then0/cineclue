@@ -51,6 +51,7 @@ export type Comparison = {
 };
 export type PublicMovie = Pick<Movie, "id" | "title" | "titles" | "originalTitle" | "releaseYear">;
 export type GuessView = { movie: PublicMovie; comparison: Comparison };
+export type DailyRecord = { date: string; won: boolean; attempts: number };
 export type ArchivePage = { dates: string[]; nextBefore: string | null };
 export type GameView = {
   id: string;

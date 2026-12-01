@@ -10,7 +10,7 @@
   <a href="apps/web/package.json"><img src="https://img.shields.io/badge/React-19.3.1-149ECA?logo=react&logoColor=white" alt="React 19.3.1"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-24.x-339933?logo=nodedotjs&logoColor=white" alt="Node.js 24.x"></a>
   <a href="pnpm-lock.yaml"><img src="https://img.shields.io/badge/pnpm-12.14.0-F69220?logo=pnpm&logoColor=white" alt="pnpm 12.14.0"></a>
-  <a href="docs/DEPLOYMENT.md"><img src="https://img.shields.io/badge/PostgreSQL-16%E2%80%9318-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16–18"></a>
+  <a href="docs/DEPLOYMENT.md"><img src="https://img.shields.io/badge/PostgreSQL-16%E2%80%9319-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16–19"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>Русский</strong></p>
@@ -59,11 +59,11 @@ docker compose up --build
 
 После трёх и семи неудачных попыток можно выбрать доступную подсказку: жанры, актёра, десятилетие выхода или другой фильм режиссёра. Закрытие окна выбора не расходует подсказку. Ответ открывается после победы или всех восьми попыток.
 
-Прогресс ежедневной игры хранится на сервере и связан с анонимным cookie браузера. Статистика хранится в localStorage этого браузера. Очистка cookie удаляет доступ к текущим играм; очистка localStorage удаляет локальную статистику. Регистрация не нужна.
+Гостевой прогресс фильма дня связан с cookie браузера, а статистика хранится в localStorage. После входа через Telegram текущая партия, история завершённых игр и серии доступны на сайте и в Telegram Mini App. Ранее сохранённые и импортированные записи для этого аккаунта доступны на устройстве во вкладке **Локальная история** в окне статистики. Там же можно импортировать и экспортировать локальную историю в JSON. После выхода снова доступна гостевая статистика.
 
 ## Локальная разработка
 
-Используйте **Node.js 24.15+ в пределах ветки 24.x**, **pnpm 12.14.0** и **PostgreSQL 16–18**. Основная версия PostgreSQL в проекте: 18.
+Используйте **Node.js 24.15+ в пределах ветки 24.x**, **pnpm 12.14.0** и **PostgreSQL 16–19**. По умолчанию используется PostgreSQL 18.
 
 ```sh
 corepack enable

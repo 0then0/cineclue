@@ -12,7 +12,7 @@ not a public issue.
 
 ## Set up
 
-Follow the [development setup](README.md#develop-locally). Use the pinned pnpm version and install with `pnpm install --frozen-lockfile`. PostgreSQL 18 is the default; the integration suite also runs on PostgreSQL 16 and 17.
+Follow the [development setup](README.md#develop-locally). Use the pinned pnpm version and install with `pnpm install --frozen-lockfile`. PostgreSQL 18 is the default. The integration suite also runs on PostgreSQL 16, 17 and 19.
 
 ## Check your changes
 

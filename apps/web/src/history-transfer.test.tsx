@@ -1,11 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { GameView } from "../../../packages/game-engine/src/model.ts";
+import type { DailyRecord, GameView } from "../../../packages/game-engine/src/model.ts";
 import App from "./App.tsx";
 import { dictionaries } from "./i18n.ts";
 import { historyFileLimit, recordsKey } from "./records.ts";
-import type { DailyRecord } from "./results.ts";
 
 const t = dictionaries.en;
 const format = "cineclue:daily-history";

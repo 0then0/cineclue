@@ -5,6 +5,7 @@ import { createHint, hintAllowance } from "../../../packages/game-engine/src/hin
 import {
   type ArchivePage,
   compareMovies,
+  type DailyRecord,
   type Difficulty,
   type GameHint,
   type GameView,
@@ -130,6 +131,20 @@ export class Games {
       );
       return this.view(rows[0].id, visitor, client);
     });
+  }
+  async dailyRecords(visitor: string): Promise<DailyRecord[]> {
+    const { rows } = await pool.query<DailyRecord>(
+      `SELECT to_char(p.puzzle_date, 'YYYY-MM-DD') AS date,
+              s.status = 'won' AS won, count(g.ordinal)::int AS attempts
+       FROM game_session s
+       JOIN daily_puzzle p ON p.id = s.puzzle_id
+       JOIN guess g ON g.game_id = s.id
+       WHERE s.visitor_id = $1 AND s.mode = 'daily' AND s.status IN ('won', 'lost')
+       GROUP BY p.puzzle_date, s.status
+       ORDER BY p.puzzle_date DESC`,
+      [visitor],
+    );
+    return rows;
   }
   async archiveDates(before?: string): Promise<ArchivePage> {
     const today = utcDate();

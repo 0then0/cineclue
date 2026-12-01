@@ -1,4 +1,5 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import type { DailyRecord } from "../../../packages/game-engine/src/model.ts";
 import { useBackdropClose } from "./dialog.ts";
 import type { Messages } from "./i18n.ts";
 import {
@@ -11,18 +12,61 @@ import {
   recordsKey,
   serializeHistory,
 } from "./records.ts";
-import { type DailyRecord, dailyAttemptLimit, stats } from "./results.ts";
+import { dailyAttemptLimit, stats } from "./results.ts";
 
 type Preview = { incoming: DailyRecord[]; plan: HistoryImportPlan };
 type Feedback = { role: "alert" | "status"; message: keyof Messages };
+export type AccountStats =
+  | { status: "loading" | "error" }
+  | { status: "ready"; records: DailyRecord[] };
+
+function StatsSummary({
+  records,
+  t,
+  empty = t.noStats,
+}: {
+  records: DailyRecord[];
+  t: Messages;
+  empty?: string;
+}) {
+  const data = stats(records);
+  return (
+    <>
+      <div className="stats-grid">
+        {(["played", "wins", "winRate", "streak", "best"] as const).map((k) => (
+          <div key={k}>
+            <strong>{data[k]}</strong>
+            <span>{t[k]}</span>
+          </div>
+        ))}
+      </div>
+      <h3>{t.distribution}</h3>
+      {data.played === 0 && <p>{empty}</p>}
+      <div className="distribution">
+        {data.distribution.map((count, index) => (
+          <div key={`attempt-${index + 1}`}>
+            <span>{index + 1}</span>
+            <div
+              style={{ width: `${Math.max(4, (count / Math.max(1, ...data.distribution)) * 85)}%` }}
+            >
+              {count}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
 export function StatsDialog({
+  account,
   records,
   t,
   storageKey = recordsKey,
   onImport,
   onClose,
 }: {
+  account?: { state: AccountStats; onRetry: () => void };
   records: DailyRecord[];
   t: Messages;
   storageKey?: string;
@@ -37,7 +81,9 @@ export function StatsDialog({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
-  const data = stats(records);
+  const [showLocal, setShowLocal] = useState(false);
+  const local = !account || showLocal;
+  const accountRecords = account?.state.status === "ready" ? account.state.records : undefined;
   const backdropClose = useBackdropClose();
   useEffect(() => {
     ref.current?.showModal();
@@ -135,30 +181,61 @@ export function StatsDialog({
           ×
         </button>
       </div>
-      <div className="stats-grid">
-        {(["played", "wins", "winRate", "streak", "best"] as const).map((k) => (
-          <div key={k}>
-            <strong>{data[k]}</strong>
-            <span>{t[k]}</span>
-          </div>
-        ))}
-      </div>
-      <h3>{t.distribution}</h3>
-      {data.played === 0 && <p>{t.noStats}</p>}
-      <div className="distribution">
-        {data.distribution.map((count, index) => (
-          <div key={`attempt-${index + 1}`}>
-            <span>{index + 1}</span>
-            <div
-              style={{ width: `${Math.max(4, (count / Math.max(1, ...data.distribution)) * 85)}%` }}
-            >
-              {count}
-            </div>
-          </div>
-        ))}
-      </div>
-      <small>{t.statsNote}</small>
-      <div className="history-transfer">
+      {account && (
+        <div className="button-row stats-scope">
+          <button
+            type="button"
+            className={local ? undefined : "primary"}
+            aria-pressed={!local}
+            disabled={busy !== null}
+            onClick={() => setShowLocal(false)}
+          >
+            {t.accountStats}
+          </button>
+          <button
+            type="button"
+            className={local ? "primary" : undefined}
+            aria-pressed={local}
+            disabled={busy !== null}
+            onClick={() => setShowLocal(true)}
+          >
+            {t.localHistory}
+          </button>
+        </div>
+      )}
+      {local ? (
+        <>
+          <StatsSummary records={records} t={t} empty={account ? t.localHistoryEmpty : undefined} />
+          <small>{t.statsNote}</small>
+        </>
+      ) : accountRecords ? (
+        <>
+          <StatsSummary records={accountRecords} t={t} />
+          {accountRecords.length > 0 && (
+            <details className="stats-history">
+              <summary>{t.dailyHistory}</summary>
+              <ul>
+                {accountRecords.map((record) => (
+                  <li key={record.date}>
+                    <time dateTime={record.date}>{record.date}</time>
+                    <span>{describe(record)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      ) : account?.state.status === "error" ? (
+        <>
+          <p role="alert">{t.accountStatsError}</p>
+          <button type="button" onClick={account.onRetry}>
+            {t.retry}
+          </button>
+        </>
+      ) : (
+        <p role="status">{t.accountStatsLoading}</p>
+      )}
+      <div className="history-transfer" hidden={!local}>
         <div className="button-row">
           <button type="button" disabled={busy !== null} onClick={downloadHistory}>
             {t.exportHistory}

@@ -10,7 +10,7 @@
   <a href="apps/web/package.json"><img src="https://img.shields.io/badge/React-19.3.1-149ECA?logo=react&logoColor=white" alt="React 19.3.1"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-24.x-339933?logo=nodedotjs&logoColor=white" alt="Node.js 24.x"></a>
   <a href="pnpm-lock.yaml"><img src="https://img.shields.io/badge/pnpm-12.14.0-F69220?logo=pnpm&logoColor=white" alt="pnpm 12.14.0"></a>
-  <a href="docs/DEPLOYMENT.md"><img src="https://img.shields.io/badge/PostgreSQL-16%E2%80%9318-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16–18"></a>
+  <a href="docs/DEPLOYMENT.md"><img src="https://img.shields.io/badge/PostgreSQL-16%E2%80%9319-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16–19"></a>
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
@@ -23,7 +23,7 @@ Guess a mystery film through its connections to other movies. Each attempt compa
 
 ## Features
 
-- **Daily:** one shared puzzle, resetting at 00:00 UTC, with saved progress and browser statistics.
+- **Daily:** one shared puzzle, resetting at 00:00 UTC, with saved progress and statistics.
 - **Archive** lets you play saved Daily puzzles from earlier UTC dates at your own pace.
 - **Languages:** English, Russian, Spanish, German, French, Japanese and Brazilian Portuguese. The interface and built-in genre/collection labels are translated; film titles and personal names use the translations available in the catalog.
 - **Unlimited:** random puzzles with three difficulty levels and 42 film collections.
@@ -63,17 +63,17 @@ After three and seven unsuccessful attempts, choose an available hint: genres, a
 
 Guests can play in the browser and in the Mini App. A browser cookie restores the guest game. Telegram sign-in opens the account's current UTC Daily on either entry point. If you already have a guest Daily, sign out to resume it in the original browser or Mini App. The two games keep their own guesses and hints.
 
-Completed Daily statistics, streaks and JSON history files are local to the browser or Mini App where you play. The signed-in Daily board for today can be resumed from either entry point. See the [one-bot setup and acceptance checks](docs/TELEGRAM.md).
+With Telegram sign-in, both clients show the same completed Daily history and streaks, including earlier results saved for that account. Guest results are available on the device. While signed in, choose **Local history** in **Statistics** to view the history previously saved or imported for that account on this device. See the [one-bot setup and acceptance checks](docs/TELEGRAM.md).
 
 Open **Archive** to choose a past date. A Daily puzzle is saved when the first request asks for that day's game, so some dates may be missing. Each archive date has its own game, and the same browser cookie restores guesses, hints and completed results. Archive play is separate from Daily statistics, streaks and history exports. Browsers with Web Locks coordinate initial visitor setup across tabs. Without Web Locks, simultaneous first visits can create separate sessions until the cookie is set.
 
-To move Daily statistics to another browser, open **Statistics** and choose **Export history**. In the other browser, choose **Import history**, review the new dates, matches and conflicts, then confirm. CineClue adds missing dates, keeps the local result for conflicting dates and recalculates streaks and the guess distribution from the combined history.
+To move local Daily statistics to another browser, open **Statistics** and choose **Export history** in the local view. In the other browser, choose **Import history**, review the new dates, matches and conflicts, then confirm. CineClue adds missing dates, keeps the local result for conflicting dates and recalculates streaks and the guess distribution from the local history.
 
 The JSON file (`cineclue:daily-history`, version 1) contains each completed Daily's UTC date, outcome and attempt count. Future UTC dates are rejected on import. The browser processes files up to 6 MiB locally. Browsers with Web Locks serialize history writes across tabs. In browsers without Web Locks, simultaneous writes can race.
 
 ## Develop locally
 
-Use **Node.js 24.15+ within 24.x**, **pnpm 12.14.0** and **PostgreSQL 16–18**. PostgreSQL 18 is the default.
+Use **Node.js 24.15+ within 24.x**, **pnpm 12.14.0** and **PostgreSQL 16–19**. PostgreSQL 18 is the default.
 
 ```sh
 corepack enable

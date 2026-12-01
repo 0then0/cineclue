@@ -1,4 +1,4 @@
-import type { GameView } from "../../../packages/game-engine/src/model.ts";
+import type { DailyRecord, GameView } from "../../../packages/game-engine/src/model.ts";
 export const clueKeys = [
   "year",
   "directors",
@@ -24,7 +24,6 @@ export function shareText(
     .join("\n");
   return `CineClue · ${label}\n\n${grid}\n\n${game.status === "won" ? game.guesses.length : "X"}/${game.maxAttempts}`;
 }
-export type DailyRecord = { date: string; won: boolean; attempts: number };
 export const dailyAttemptLimit = 8;
 export function stats(records: DailyRecord[], today = new Date().toISOString().slice(0, 10)) {
   const sorted = [...new Map(records.map((r) => [r.date, r])).values()].sort((a, b) =>

@@ -1,5 +1,6 @@
+import type { DailyRecord } from "../../../packages/game-engine/src/model.ts";
 import { withBrowserLock, writeStorage } from "./client.ts";
-import { type DailyRecord, dailyAttemptLimit } from "./results.ts";
+import { dailyAttemptLimit } from "./results.ts";
 
 export const recordsKey = "cineclue:records";
 export const historyFileLimit = 6 * 1024 * 1024;
