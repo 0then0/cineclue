@@ -5,6 +5,7 @@ The [README screenshot](screenshot.jpg) shows the current English interface in a
 ## TMDB image sources
 
 These source pages identify the films, people and studios represented by TMDB-supplied images. They do not identify the original photographers or copyright holders. Posters and portraits are cropped interface thumbnails; studio logos retain their proportions.
+
 - [Amélie poster](https://www.themoviedb.org/movie/194).
 - [Arrival poster](https://www.themoviedb.org/movie/329865).
 - [Spirited Away poster](https://www.themoviedb.org/movie/129).

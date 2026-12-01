@@ -19,6 +19,7 @@ Netlify serves `apps/web/dist` and routes `/api/*` to `netlify/functions/api.ts`
 Create a Neon project with **PostgreSQL 18**. Choose the same geographical region as the Netlify Functions region where possible. Keep scale-to-zero enabled if desired; the API has no polling timer in Functions.
 
 In Neon **Connect**, copy both connection strings for the same database and role:
+
 - **Pooled** URL, with `-pooler` in the hostname: used by the application.
 - **Direct** URL, without `-pooler`: used by migrations and catalog imports.
 
@@ -27,6 +28,7 @@ Keep the TLS parameters supplied by Neon, including `sslmode=require` and `chann
 ### 2. Create the Netlify project
 
 Import `0then0/CineClue` from GitHub, select production branch `main`, and leave the base/package directory at the repository root. Use the committed `netlify.toml`:
+
 - Build command: `pnpm build`.
 - Publish directory: `apps/web/dist`.
 - Functions directory: `netlify/functions`.
@@ -39,6 +41,7 @@ Choose the final site name/custom domain before setting `PUBLIC_ORIGIN`. In the 
 ### 3. Set Netlify environment variables
 
 Under **Project configuration → Environment variables**, set these for the **Production** context with the **Functions** scope:
+
 - `DATABASE_URL`: the Neon **pooled** URL.
 - `DAILY_SECRET`: a stable random secret, generated locally with `openssl rand -hex 32`. Keep it across deployments and instances.
 - `PUBLIC_ORIGIN`: the exact public HTTPS origin, for example `https://cineclue-0then0.netlify.app`, with no path or trailing slash.
@@ -57,6 +60,7 @@ Production secrets should not be shared with deploy previews or branch deploys. 
 In GitHub **Settings → Environments**, create an environment named `production`. Optionally add required reviewers to gate manual operations. Restrict its deployment branches to `main`.
 
 Under the `production` environment's **Secrets**, add:
+
 - `NEON_MIGRATION_DATABASE_URL`: the Neon **direct** URL.
 - `NETLIFY_BUILD_HOOK`: create a hook in Netlify **Build & deploy → Build hooks**, choose branch `main`, and copy its complete URL. Treat the URL as a secret. A repository Actions secret of the same name also works if no environment secret overrides it.
 
@@ -65,6 +69,7 @@ No Netlify personal access token or site ID is required. Neither workflow runs o
 ### 5. Initialize the database, then deploy
 
 After these changes are committed to remote `main`:
+
 1. Open GitHub **Actions → Production database → Run workflow** on `main`. Choose `initialize-catalog`. This applies migrations, then imports the committed 10,000-film catalog only if the database is empty. It does not contact TMDB.
 2. Wait for successful completion. Import runs outside Functions in a single transaction. Rows are sent in batches of at most 1,000 using parameterized JSON recordsets, with progress logged for each batch and a 30-minute workflow deadline. The importer refreshes PostgreSQL planner statistics before committing, so the first catalog load does not depend on autovacuum timing. Network latency and database compute still affect the duration. A failed import rolls back its catalog transaction and can be retried; committed migrations remain applied.
 3. Open **Actions → Deploy production → Run workflow** on `main`.
@@ -98,6 +103,7 @@ The script calls `/api/health` twice through the actual function runtime and clo
 Build `docker/Dockerfile` and serve the API behind HTTPS termination. The image runs as the unprivileged `node` user and serves both `/api` and the built frontend. PostgreSQL must remain on a private network.
 
 Supply deployment-specific values:
+
 - `DATABASE_URL`: PostgreSQL connection string and credentials.
 - `DAILY_SECRET`: private, stable secret of at least 32 characters. Generate one with `openssl rand -hex 32`.
 - `PUBLIC_ORIGIN`: the exact HTTPS browser origin.

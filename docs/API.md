@@ -75,6 +75,7 @@ Mutation bodies must be JSON objects without extra keys. The limit is 4096 bytes
 The shared database-backed limit allows 60 mutations per remote IP per minute. A rejected request returns `429 rate_limited` and `Retry-After: 60`. GET requests do not consume this quota. Netlify Functions use the platform-provided `context.ip`; client-supplied forwarding headers cannot choose the quota identity. See [deployment](DEPLOYMENT.md#proxy-identity-and-request-limits) for proxy identity and edge limits.
 
 Errors use `{ "error": "code" }`:
+
 - **400:** `invalid_input`, `invalid_json`.
 - **401:** `telegram_invalid`, `telegram_init_expired`.
 - **403:** `invalid_origin`.
