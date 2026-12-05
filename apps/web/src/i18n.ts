@@ -155,9 +155,11 @@ const en = {
   directorCollections: "Directors",
   challengeTitle: "Set a mystery for a friend.",
   challengeIntro: "Choose a film, then share the private challenge link.",
+  challengeFriend: "Challenge a friend",
   challengeReady: "Your challenge is ready.",
   copy: "Copy link",
   copied: "Link copied",
+  challengeCopyUnavailable: "Could not copy the link. Copy it directly from the field.",
   createAnother: "Choose another film",
   helpText:
     "Find the mystery film in 8 guesses. Each guess is compared across 7 attributes: year, director, genres, cast, runtime, country and studio.",
@@ -366,9 +368,11 @@ const ru: Record<keyof typeof en, string> = {
   directorCollections: "Режиссёры",
   challengeTitle: "Загадайте фильм другу.",
   challengeIntro: "Выберите фильм и поделитесь ссылкой на вызов.",
+  challengeFriend: "Бросить вызов другу",
   challengeReady: "Вызов готов.",
   copy: "Скопировать ссылку",
   copied: "Ссылка скопирована",
+  challengeCopyUnavailable: "Не удалось скопировать ссылку. Скопируйте её из поля «Вызов».",
   createAnother: "Выбрать другой фильм",
   helpText:
     "Угадайте фильм за 8 попыток. Каждый ответ сравнивается по 7 признакам: год, режиссёр, жанры, актёры, длительность, страна и студия.",

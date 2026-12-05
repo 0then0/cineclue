@@ -1,10 +1,36 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { GameView } from "../../../packages/game-engine/src/model.ts";
+import {
+  compareMovies,
+  type GameView,
+  type Movie,
+  publicMovie,
+} from "../../../packages/game-engine/src/index.ts";
 import App from "./App.tsx";
+import { dictionaries } from "./i18n.ts";
 
 const key = "cineclue:unlimited:v1";
+const t = dictionaries.en;
+const challengeId = "d50c8495-8649-43f1-abaa-08dcfc7de0a3";
+const challengePath = `/challenge/${challengeId}`;
+const answer: Movie = {
+  id: "fixture-answer",
+  title: "Lanterns at Low Tide",
+  originalTitle: "Les lanternes à marée basse",
+  titles: { ru: "Фонари на отливе" },
+  releaseYear: 2020,
+  runtime: 92,
+  directors: [],
+  actors: [],
+  genres: [],
+  countries: [],
+  studios: [],
+  aliases: [],
+  externalIds: {},
+  provenance: [],
+  popularityScore: 50,
+};
 const game: GameView = {
   date: null,
   id: "first",
@@ -26,8 +52,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-function mockApi(saved: Record<string, GameView> = { first: game }) {
+function mockApi(
+  saved: Record<string, GameView> = { first: game },
+  telegramBot: string | null = null,
+) {
   let count = 0;
+  const challenge = vi.fn(async () =>
+    Response.json({ id: challengeId, path: challengePath }, { status: 201 }),
+  );
   const fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     let body: unknown;
     let status = 200;
@@ -39,8 +71,10 @@ function mockApi(saved: Record<string, GameView> = { first: game }) {
         ],
         catalogSize: 100,
       };
-    else if (url === "/api/session") body = { telegramBot: null, player: null, guestDaily: false };
+    else if (url === "/api/session") body = { telegramBot, player: null, guestDaily: false };
     else if (url === "/api/daily") body = { ...game, id: "daily", mode: "daily" };
+    else if (url === "/api/challenges" && init?.method === "POST") return challenge();
+    else if (url.startsWith("/api/media/")) body = { people: {}, countries: {} };
     else if (url === "/api/unlimited" && init?.method === "POST") {
       count++;
       const options = JSON.parse(String(init.body));
@@ -59,6 +93,7 @@ function mockApi(saved: Record<string, GameView> = { first: game }) {
   vi.stubGlobal("fetch", fetch);
   return {
     fetch,
+    challenge,
     created: () =>
       fetch.mock.calls.filter(([url, init]) => url === "/api/unlimited" && init.method === "POST"),
   };
@@ -68,6 +103,140 @@ async function ready() {
     expect(screen.getByRole("button", { name: "Unlimited" }).hasAttribute("disabled")).toBe(false),
   );
 }
+
+function finishedGame(status: "won" | "lost"): GameView {
+  const guesses =
+    status === "won"
+      ? [{ movie: publicMovie(answer), comparison: compareMovies(answer, answer) }]
+      : Array.from({ length: 8 }, (_, i) => {
+          const miss = { ...answer, id: `miss-${i}`, title: `Wrong film ${i}` };
+          return { movie: publicMovie(miss), comparison: compareMovies(miss, answer) };
+        });
+  return { ...game, status, answer, guesses };
+}
+
+function renderStoredGame(value: GameView, telegramBot?: string) {
+  const stored = JSON.stringify({ id: value.id, pack: "popular" });
+  sessionStorage.setItem(key, stored);
+  window.history.replaceState({}, "", "/unlimited");
+  const api = mockApi({ [value.id]: value }, telegramBot);
+  return { api, stored, ...render(<App />) };
+}
+
+it.each([game, { ...game, status: "won" as const }])(
+  "does not offer a friend challenge for a $status game without an answer",
+  async (value) => {
+    renderStoredGame(value);
+    await ready();
+    expect(screen.queryByRole("button", { name: t.challengeFriend })).toBeNull();
+  },
+);
+
+it.each(["won", "lost"] as const)(
+  "creates a challenge for the answer and preserves the %s Unlimited result",
+  async (status) => {
+    const value = finishedGame(status);
+    const { api, stored, unmount } = renderStoredGame(value);
+    const action = await screen.findByRole("button", { name: t.challengeFriend });
+    fireEvent.click(action);
+    const link = await screen.findByRole<HTMLInputElement>("textbox", { name: t.challenge });
+    expect(link.value).toBe(`${window.location.origin}${challengePath}`);
+    expect(document.activeElement).toBe(link);
+    expect(api.fetch).toHaveBeenCalledWith(
+      "/api/challenges",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ movieId: answer.id }) }),
+    );
+    expect(api.fetch.mock.calls.some(([url]) => url.startsWith("/api/movies/search"))).toBe(false);
+    expect(screen.getByRole("heading", { name: t[status] })).toBeTruthy();
+    expect(screen.getByText(answer.title, { selector: ".answer-details strong" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Share result/ })).toBeTruthy();
+    expect(window.location.pathname).toBe("/unlimited");
+    expect(sessionStorage.getItem(key)).toBe(stored);
+
+    unmount();
+    render(<App />);
+    await screen.findByRole("heading", { name: t[status] });
+    expect(screen.getByRole("img", { name: `${value.guesses.length} of 8` })).toBeTruthy();
+    expect(api.created()).toHaveLength(0);
+  },
+);
+
+it("blocks duplicate requests and retries a failed challenge without reloading the result", async () => {
+  const { api } = renderStoredGame(finishedGame("won"));
+  const failed = Promise.withResolvers<Response>();
+  api.challenge.mockReturnValueOnce(failed.promise);
+  const action = await screen.findByRole("button", { name: t.challengeFriend });
+  fireEvent.click(action);
+  expect(action).toHaveProperty("disabled", true);
+  fireEvent.click(action);
+  expect(api.challenge).toHaveBeenCalledTimes(1);
+
+  failed.resolve(Response.json({ error: "internal_error" }, { status: 500 }));
+  expect((await screen.findByRole("alert")).textContent).toBe(t.error);
+  expect(screen.getByRole("heading", { name: t.won })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "1 of 8" })).toBeTruthy();
+  expect(action).toHaveProperty("disabled", false);
+
+  fireEvent.click(action);
+  await screen.findByRole("heading", { name: t.challengeReady });
+  expect(api.challenge).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(api.fetch.mock.calls.filter(([url]) => url === "/api/unlimited/first")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: t.won })).toBeTruthy();
+});
+
+it.each(["browser", "Mini App"])(
+  "shares only the opaque challenge link in the %s",
+  async (client) => {
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { language: "en", clipboard: { writeText: copy } });
+    const bot = "CineClueFixtureBot";
+    const openTelegramLink = vi.fn();
+    if (client === "Mini App") {
+      vi.stubGlobal("Telegram", { WebApp: { platform: "ios", initData: "", openTelegramLink } });
+    }
+    renderStoredGame(finishedGame("won"), bot);
+    fireEvent.click(await screen.findByRole("button", { name: t.challengeFriend }));
+
+    const deepLink = `https://t.me/${bot}?startapp=challenge_${challengeId}`;
+    const expected = client === "Mini App" ? deepLink : `${window.location.origin}${challengePath}`;
+    const link = await screen.findByRole<HTMLInputElement>("textbox", { name: t.challenge });
+    expect(link.value).toBe(expected);
+    fireEvent.click(screen.getByRole("button", { name: t.copy }));
+    await screen.findByText(t.copied);
+    expect(copy.mock.calls).toEqual([[expected]]);
+
+    const telegram = screen.getByRole<HTMLAnchorElement>("link", { name: t.telegram_share });
+    const share = new URL(telegram.href);
+    expect(share.origin + share.pathname).toBe("https://t.me/share/url");
+    expect([...share.searchParams]).toEqual([
+      ["url", deepLink],
+      ["text", ""],
+    ]);
+    expect(share.hash).toBe("");
+    if (client === "Mini App") {
+      fireEvent.click(telegram);
+      expect(openTelegramLink.mock.calls).toEqual([[share.href]]);
+    }
+  },
+);
+
+it("selects the challenge link for manual copying when clipboard access is denied", async () => {
+  const copy = vi.fn().mockRejectedValue(new DOMException("Clipboard denied", "NotAllowedError"));
+  vi.stubGlobal("navigator", { language: "en", clipboard: { writeText: copy } });
+  renderStoredGame(finishedGame("won"));
+  fireEvent.click(await screen.findByRole("button", { name: t.challengeFriend }));
+  const link = await screen.findByRole<HTMLInputElement>("textbox", { name: t.challenge });
+  const copyButton = screen.getByRole("button", { name: t.copy });
+  copyButton.focus();
+  fireEvent.click(copyButton);
+
+  await screen.findByText(t.challengeCopyUnavailable);
+  expect(document.activeElement).toBe(link);
+  expect(link.value.slice(link.selectionStart ?? 0, link.selectionEnd ?? 0)).toBe(link.value);
+  expect(link.value).toBe(`${window.location.origin}${challengePath}`);
+});
+
 it("uses a clean URL, resumes on navigation and reload, and starts another game only explicitly", async () => {
   const api = mockApi();
   const { unmount } = render(<App />);

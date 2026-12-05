@@ -7,6 +7,7 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Added
 
+- Challenge a friend to the same mystery film from a finished Unlimited game with a spoiler-free link.
 - Telegram accounts share completed Daily history, streaks and guess distribution across the website and Mini App. Local history and JSON transfer are available in Statistics.
 - Added PostgreSQL 19 to the database compatibility matrix.
 - Open CineClue's Daily and spoiler-free Challenge links in a Telegram Main Mini App. Use the same bot for optional website sign-in and today's account Daily. Guest play and local Daily history remain available.

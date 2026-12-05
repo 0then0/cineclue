@@ -743,6 +743,10 @@ footer {
   font-size: 12px;
   color: var(--muted);
 }
+.finish > .challenge-error {
+  margin-top: 12px;
+  color: var(--danger);
+}
 .answer-details {
   text-align: left;
   background: var(--miss);
@@ -821,6 +825,13 @@ footer {
 }
 .challenge-ready {
   padding: 35px 25px;
+}
+.finish .challenge-ready {
+  padding: 20px 0 0;
+}
+.challenge-ready h3 {
+  font-size: 15px;
+  margin-bottom: 12px;
 }
 .challenge-ready h2 {
   font:

@@ -137,13 +137,18 @@ function GameApp({
   const archiveList = path === "/archive" || path === "/archive/";
   const isArchive = archiveList || path.startsWith("/archive/");
   const [createdChallenge, setCreatedChallenge] = useState<{
-    url: string;
+    path: string;
     movie: PublicMovie;
   } | null>(null);
-  const challengeUrl = createdChallenge?.url ?? "";
+  const [challengeError, setChallengeError] = useState<unknown>(null);
+  const [challengeCopyStatus, setChallengeCopyStatus] = useState<
+    "copied" | "challengeCopyUnavailable" | null
+  >(null);
+  const challengeInput = useRef<HTMLInputElement>(null);
+  const challengeUrl = createdChallenge ? `${window.location.origin}${createdChallenge.path}` : "";
   const challengeLink =
     createdChallenge && session?.telegramBot
-      ? telegramGameLink(session.telegramBot, new URL(createdChallenge.url).pathname)
+      ? telegramGameLink(session.telegramBot, createdChallenge.path)
       : null;
   const displayChallengeLink = (miniApp && challengeLink) || challengeUrl;
   const [packs, setPacks] = useState<Pack[]>([]);
@@ -261,6 +266,11 @@ function GameApp({
     document.documentElement.dataset.theme = theme;
     writeStorage("cineclue:theme", theme);
   }, [theme]);
+  useEffect(() => {
+    if (!builder && createdChallenge && document.activeElement === document.body) {
+      challengeInput.current?.focus();
+    }
+  }, [builder, createdChallenge]);
   const changePath = useCallback((url: string) => {
     if (url === activePath.current) return;
     activePath.current = url;
@@ -271,6 +281,7 @@ function GameApp({
     setPending(true);
     setError(null);
     setCreatedChallenge(null);
+    setChallengeError(null);
     setNotice("");
     setFallbackShare("");
     setCelebration(null);
@@ -318,6 +329,8 @@ function GameApp({
         setPending(false);
         return;
       }
+      setCreatedChallenge(null);
+      setChallengeError(null);
       try {
         if (path === invalidMiniAppChallenge) throw new HttpError("challenge_unavailable");
         if (archiveList) {
@@ -514,6 +527,8 @@ function GameApp({
         unlimitedSession.current = saved;
         saveUnlimitedSession(saved, player);
         setGame(value);
+        setCreatedChallenge(null);
+        setChallengeError(null);
         setNotice("");
         setFallbackShare("");
         navigate("/unlimited");
@@ -525,17 +540,23 @@ function GameApp({
     }
   }
   async function createChallenge(movie: PublicMovie) {
+    if (busy) return;
     setPending(true);
     setError(null);
+    setChallengeError(null);
+    setChallengeCopyStatus(null);
     const id = requestId.current;
     try {
       const value = await gameApi<{ path: string }>("/challenges", { movieId: movie.id });
       if (id === requestId.current) {
-        setCreatedChallenge({ url: `${window.location.origin}${value.path}`, movie });
+        setCreatedChallenge({ path: value.path, movie });
       }
     } catch (e) {
-      if (id === requestId.current) setError(e);
-      throw e;
+      if (id === requestId.current) {
+        if (builder) setError(e);
+        else setChallengeError(e);
+      }
+      if (builder) throw e;
     } finally {
       if (id === requestId.current) setPending(false);
     }
@@ -578,11 +599,20 @@ function GameApp({
     }
   }
   async function copyChallenge() {
+    const input = challengeInput.current;
+    if (!input) return;
+    const id = requestId.current;
     try {
       await navigator.clipboard.writeText(displayChallengeLink);
-      setNotice("copied");
+      if (id === requestId.current && input === challengeInput.current) {
+        setChallengeCopyStatus("copied");
+      }
     } catch {
-      setNotice("shareUnavailable");
+      if (id === requestId.current && input === challengeInput.current) {
+        input.focus();
+        input.select();
+        setChallengeCopyStatus("challengeCopyUnavailable");
+      }
     }
   }
   async function changeSession() {
@@ -640,6 +670,55 @@ function GameApp({
   const unavailableChallenge = error instanceof HttpError && error.code === "challenge_unavailable";
   const displayError = sessionError ?? error;
   const busy = !ready || pending || authPending;
+  const unlimitedAnswer =
+    game?.mode === "unlimited" && game.status !== "playing" ? game.answer : undefined;
+  const ChallengeHeading = builder ? "h2" : "h3";
+  const challengeReady = createdChallenge && (
+    <div className="challenge-ready">
+      <ChallengeHeading>{t.challengeReady}</ChallengeHeading>
+      {builder && <ChallengeMovie movie={createdChallenge.movie} locale={locale} t={t} />}
+      <label htmlFor="challenge-link">{t.challenge}</label>
+      <input
+        id="challenge-link"
+        ref={challengeInput}
+        readOnly
+        value={displayChallengeLink}
+        onFocus={(e) => e.target.select()}
+      />
+      <div className="button-row">
+        <button type="button" className="primary" onClick={() => void copyChallenge()}>
+          {t.copy}
+        </button>
+        {challengeLink && (
+          <a
+            className="telegram-share"
+            href={telegramShareLink(challengeLink, "")}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => {
+              if (!bridge?.openTelegramLink) return;
+              try {
+                bridge.openTelegramLink(event.currentTarget.href);
+                event.preventDefault();
+              } catch {
+                // Follow the link if the native client cannot open the chooser.
+              }
+            }}
+          >
+            {t.telegram_share}
+          </a>
+        )}
+        {builder && (
+          <button type="button" onClick={() => setCreatedChallenge(null)}>
+            {t.createAnother}
+          </button>
+        )}
+      </div>
+      <p className={challengeCopyStatus ? "notice" : undefined} role="status">
+        {challengeCopyStatus && t[challengeCopyStatus]}
+      </p>
+    </div>
+  );
   return (
     <>
       <header className="site-header">
@@ -861,48 +940,7 @@ function GameApp({
                 <span>{t.challenge}</span>
                 <span>↗</span>
               </div>
-              {challengeUrl ? (
-                <div className="challenge-ready">
-                  <h2>{t.challengeReady}</h2>
-                  {createdChallenge && (
-                    <ChallengeMovie movie={createdChallenge.movie} locale={locale} t={t} />
-                  )}
-                  <label htmlFor="challenge-link">{t.challenge}</label>
-                  <input
-                    id="challenge-link"
-                    readOnly
-                    value={displayChallengeLink}
-                    onFocus={(e) => e.target.select()}
-                  />
-                  <div className="button-row">
-                    <button type="button" className="primary" onClick={() => void copyChallenge()}>
-                      {t.copy}
-                    </button>
-                    {challengeLink && (
-                      <a
-                        className="telegram-share"
-                        href={telegramShareLink(challengeLink, "")}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(event) => {
-                          if (!bridge?.openTelegramLink) return;
-                          try {
-                            bridge.openTelegramLink(event.currentTarget.href);
-                            event.preventDefault();
-                          } catch {
-                            // Follow the link if the native client cannot open the chooser.
-                          }
-                        }}
-                      >
-                        {t.telegram_share}
-                      </a>
-                    )}
-                    <button type="button" onClick={() => setCreatedChallenge(null)}>
-                      {t.createAnother}
-                    </button>
-                  </div>
-                </div>
-              ) : (
+              {challengeReady ?? (
                 <div className="search-area">
                   <Search
                     locale={locale}
@@ -1052,6 +1090,23 @@ function GameApp({
                           {isArchive ? t.archive : t.next}
                         </button>
                       </div>
+                      {unlimitedAnswer &&
+                        (challengeReady ?? (
+                          <div className="button-row">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void createChallenge(unlimitedAnswer)}
+                            >
+                              {t.challengeFriend}
+                            </button>
+                          </div>
+                        ))}
+                      {unlimitedAnswer && challengeError !== null && (
+                        <p className="challenge-error" role="alert">
+                          {errorMessage(challengeError, t)}
+                        </p>
+                      )}
                     </section>
                   )}
                   <Hints
