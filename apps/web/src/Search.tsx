@@ -77,14 +77,17 @@ export function Search({
   }
   return (
     <div className="search-block">
-      <label htmlFor={`${listId}-input`}>{t.search}</label>
+      <div className="search-label">
+        <label htmlFor="movie-search">{t.search}</label>
+        <small id={`${listId}-hint`}>{t.searchHint}</small>
+      </div>
       <div className="search-field">
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
           <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.7" />
           <path d="m16 16 5 5" stroke="currentColor" strokeWidth="1.7" />
         </svg>
         <input
-          id={`${listId}-input`}
+          id="movie-search"
           ref={input}
           role="combobox"
           autoComplete="off"
@@ -126,7 +129,6 @@ export function Search({
         />
         <kbd>↵</kbd>
       </div>
-      <small id={`${listId}-hint`}>{t.searchHint}</small>
       {open && query.trim().length >= 2 && (
         <div className="suggestions">
           <div id={listId} role="listbox" aria-label={t.search}>

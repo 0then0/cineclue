@@ -40,9 +40,13 @@ Dates use the calendar format `YYYY-MM-DD`. Archive moves require a session owne
 
 ## Challenges
 
-- `POST /challenges` accepts `{ "movieId": "Q25188" }` and returns 201 with `{ "id": "<UUID>", "path": "/challenge/<UUID>" }`.
+- `POST /challenges` accepts either `{ "movieId": "Q25188" }` for a selected film or `{ "gameId": "<UUID>" }` for a completed Unlimited game. Both return 201 with `{ "id": "<UUID>", "path": "/challenge/<UUID>" }`.
 - `GET /challenges/{id}` creates or resumes this visitor's session for the challenge.
 - `POST /challenges/{id}/guess` submits `{ "movieId": "Q25188" }`.
+
+With `gameId`, the server copies the film, outcome and guess count from the current visitor's finished Unlimited game. A missing, foreign, unfinished or non-Unlimited game returns 404 `not_found`. Supplying both IDs or any result fields returns 400 `invalid_input`.
+
+Only a completed Challenge created from Unlimited includes `authorResult` in the final guess and subsequent session reads, for example `{ "won": true, "attempts": 3 }`. It is absent while that visitor is playing and for selected-film and legacy invitations. Solving beats running out of guesses, even on guess eight. Fewer guesses wins between two solves. Equal solves or two losses are a tie.
 
 The website URL `/challenge/<UUID>` and Telegram payload `challenge_<UUID>` contain the same opaque challenge ID. Guest and signed-in progress is scoped to the client. Shared previews display generic CineClue metadata.
 

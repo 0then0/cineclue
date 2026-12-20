@@ -74,6 +74,7 @@ function mockApi(
     else if (url === "/api/session") body = { telegramBot, player: null, guestDaily: false };
     else if (url === "/api/daily") body = { ...game, id: "daily", mode: "daily" };
     else if (url === "/api/challenges" && init?.method === "POST") return challenge();
+    else if (url === `/api/challenges/${challengeId}`) body = saved[challengeId];
     else if (url.startsWith("/api/media/")) body = { people: {}, countries: {} };
     else if (url === "/api/unlimited" && init?.method === "POST") {
       count++;
@@ -104,16 +105,53 @@ async function ready() {
   );
 }
 
-function finishedGame(status: "won" | "lost"): GameView {
-  const guesses =
-    status === "won"
-      ? [{ movie: publicMovie(answer), comparison: compareMovies(answer, answer) }]
-      : Array.from({ length: 8 }, (_, i) => {
-          const miss = { ...answer, id: `miss-${i}`, title: `Wrong film ${i}` };
-          return { movie: publicMovie(miss), comparison: compareMovies(miss, answer) };
-        });
+function finishedGame(status: "won" | "lost", attempts = status === "won" ? 1 : 8): GameView {
+  const guesses = Array.from({ length: attempts }, (_, i) => {
+    const movie =
+      status === "won" && i === attempts - 1
+        ? answer
+        : { ...answer, id: `miss-${i}`, title: `Wrong film ${i}` };
+    return { movie: publicMovie(movie), comparison: compareMovies(movie, answer) };
+  });
   return { ...game, status, answer, guesses };
 }
+
+it.each([
+  ["won", 5, true, 3, t.challengeLoss],
+  ["won", 3, true, 5, t.challengeWin],
+  ["won", 3, true, 3, t.challengeDraw],
+  ["won", 8, false, 8, t.challengeWin],
+  ["lost", 8, true, 8, t.challengeLoss],
+  ["lost", 8, false, 8, t.challengeDraw],
+] as const)(
+  "compares %s in %i with author won=%s in %i",
+  async (status, attempts, authorWon, authorAttempts, heading) => {
+    window.history.replaceState({}, "", challengePath);
+    mockApi({
+      [challengeId]: {
+        ...finishedGame(status, attempts),
+        mode: "challenge",
+        authorResult: { won: authorWon, attempts: authorAttempts },
+      },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: heading });
+    expect(screen.getByText(t.challengeYou).nextElementSibling?.textContent).toBe(
+      `${attempts} / 8${status === "won" ? t.challengeSolved : t.challengeMissed}`,
+    );
+    expect(screen.getByText(t.challengeAuthor).nextElementSibling?.textContent).toBe(
+      `${authorAttempts} / 8${authorWon ? t.challengeSolved : t.challengeMissed}`,
+    );
+  },
+);
+
+it("keeps the original finish for a Challenge without an author result", async () => {
+  window.history.replaceState({}, "", challengePath);
+  mockApi({ [challengeId]: { ...finishedGame("won"), mode: "challenge" } });
+  render(<App />);
+  await screen.findByRole("heading", { name: t.won });
+  expect(screen.queryByText(t.challengeAuthor)).toBeNull();
+});
 
 function renderStoredGame(value: GameView, telegramBot?: string) {
   const stored = JSON.stringify({ id: value.id, pack: "popular" });
@@ -133,7 +171,7 @@ it.each([game, { ...game, status: "won" as const }])(
 );
 
 it.each(["won", "lost"] as const)(
-  "creates a challenge for the answer and preserves the %s Unlimited result",
+  "creates a challenge by game ID and preserves the %s Unlimited result",
   async (status) => {
     const value = finishedGame(status);
     const { api, stored, unmount } = renderStoredGame(value);
@@ -144,7 +182,7 @@ it.each(["won", "lost"] as const)(
     expect(document.activeElement).toBe(link);
     expect(api.fetch).toHaveBeenCalledWith(
       "/api/challenges",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ movieId: answer.id }) }),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ gameId: value.id }) }),
     );
     expect(api.fetch.mock.calls.some(([url]) => url.startsWith("/api/movies/search"))).toBe(false);
     expect(screen.getByRole("heading", { name: t[status] })).toBeTruthy();

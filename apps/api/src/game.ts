@@ -204,12 +204,39 @@ export class Games {
     );
     return this.view(rows[0].id, visitor);
   }
+  async createChallenge(visitor: string, source: { movieId: string } | { gameId: string }) {
+    if ("movieId" in source) {
+      if (!this.catalog.byId.has(source.movieId)) throw new ApiError(422, "unknown_movie");
+      const { rows } = await pool.query<{ id: string }>(
+        "INSERT INTO challenge(target_id) VALUES($1) RETURNING id",
+        [source.movieId],
+      );
+      return rows[0].id;
+    }
+    const { rows } = await pool.query<{ id: string }>(
+      `INSERT INTO challenge(target_id, target_snapshot, author_won, author_attempts)
+       SELECT s.target_id, s.target_snapshot, s.status = 'won', count(g.ordinal)
+       FROM game_session s JOIN guess g ON g.game_id = s.id
+       WHERE s.id = $1 AND s.visitor_id = $2 AND s.mode = 'unlimited' AND s.status IN ('won', 'lost')
+       GROUP BY s.id RETURNING id`,
+      [source.gameId, visitor],
+    );
+    if (!rows.length) throw new ApiError(404, "not_found");
+    return rows[0].id;
+  }
   async challenge(id: string, visitor: string) {
-    const ch = (await pool.query("SELECT target_id FROM challenge WHERE id=$1", [id])).rows[0];
+    const ch = (
+      await pool.query("SELECT target_id,target_snapshot FROM challenge WHERE id=$1", [id])
+    ).rows[0];
     if (!ch) throw new ApiError(404, "not_found");
     await pool.query(
       "INSERT INTO game_session(visitor_id,mode,challenge_id,target_id,target_snapshot) VALUES($1,'challenge',$2,$3,$4) ON CONFLICT(visitor_id,challenge_id) DO NOTHING",
-      [visitor, id, ch.target_id, JSON.stringify(this.catalog.byId.get(ch.target_id))],
+      [
+        visitor,
+        id,
+        ch.target_id,
+        JSON.stringify(ch.target_snapshot ?? this.catalog.byId.get(ch.target_id)),
+      ],
     );
     const { rows } = await pool.query(
       "SELECT id FROM game_session WHERE visitor_id=$1 AND challenge_id=$2",
@@ -225,6 +252,15 @@ export class Games {
     const { rows } = await client.query(sessionByVisitor, [id, visitor]);
     const s = rows[0];
     if (!s) throw new ApiError(404, "not_found");
+    let authorResult: GameView["authorResult"];
+    if (s.mode === "challenge" && s.status !== "playing") {
+      const result = await client.query(
+        `SELECT author_won AS won, author_attempts AS attempts
+         FROM challenge WHERE id=$1 AND author_won IS NOT NULL`,
+        [s.challenge_id],
+      );
+      authorResult = result.rows[0];
+    }
     const guesses: GuessView[] = (
       await client.query(
         "SELECT movie_id,comparison FROM guess WHERE game_id=$1 ORDER BY ordinal",
@@ -277,6 +313,7 @@ export class Games {
       difficulty: s.difficulty,
       ...(s.mode === "daily" && s.date ? { nextPuzzleAt: nextMidnight(s.date) } : {}),
       ...(s.status !== "playing" ? { answer: target } : {}),
+      ...(authorResult ? { authorResult } : {}),
     };
   }
   async hint(

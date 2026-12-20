@@ -72,6 +72,9 @@ export function Tips({ t }: { t: Messages }) {
           <h2 className="tip-transition" key={heading}>
             {t[heading]}
           </h2>
+          <p className="tip-body tip-transition" key={body}>
+            {t[body]}
+          </p>
         </div>
         <div className="tip-controls">
           <button type="button" aria-label={t.previousTip} onClick={() => change(-1)}>
@@ -95,9 +98,6 @@ export function Tips({ t }: { t: Messages }) {
           </button>
         </div>
       </div>
-      <p className="tip-body tip-transition" key={body}>
-        {t[body]}
-      </p>
     </section>
   );
 }

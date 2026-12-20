@@ -22,6 +22,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("serves bundled web fonts with their media type on the standalone server", async () => {
+  const handle = createHandler(catalog, secret, { staticRoot: "apps/web/public" });
+  const response = await handle(new Request(`${origin}/fonts/inter-latin.woff2`), "192.0.2.1");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("font/woff2");
+  expect(Buffer.from(await response.arrayBuffer()).toString("ascii", 0, 4)).toBe("wOF2");
+});
+
 it("preserves search responses, secure visitor cookies and no-store through the Fetch handler", async () => {
   const query = vi.spyOn(pool, "query");
   const handle = createHandler(catalog, secret, { origin, secureCookies: true });

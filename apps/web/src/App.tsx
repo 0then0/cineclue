@@ -19,7 +19,6 @@ import {
   readStorage,
   writeStorage,
 } from "./client.ts";
-import { FilmShelf } from "./FilmShelf.tsx";
 import { HelpDialog } from "./Help.tsx";
 import { Hints } from "./Hints.tsx";
 import {
@@ -84,6 +83,45 @@ function ChallengeMovie({ movie, locale, t }: { movie: PublicMovie; locale: Loca
       </div>
       <MediaCredits media={media} t={t} />
     </article>
+  );
+}
+
+function FinishResult({ game, t }: { game: GameView; t: Messages }) {
+  if (game.status === "playing") return null;
+  const author = game.mode === "challenge" && game.authorResult;
+  const player = { won: game.status === "won", attempts: game.guesses.length };
+  if (!author) {
+    return (
+      <>
+        <p className="eyebrow">
+          {player.won ? "✓" : "↘"} {player.attempts} / {game.maxAttempts}
+        </p>
+        <h2>{t[game.status]}</h2>
+      </>
+    );
+  }
+  const draw = player.won === author.won && (!player.won || player.attempts === author.attempts);
+  const ahead = player.won && (!author.won || player.attempts < author.attempts);
+  return (
+    <>
+      <h2>{draw ? t.challengeDraw : ahead ? t.challengeWin : t.challengeLoss}</h2>
+      <dl className="challenge-scores">
+        {[
+          { label: t.challengeYou, ...player },
+          { label: t.challengeAuthor, ...author },
+        ].map(({ label, won, attempts }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <strong>
+                {attempts} / {game.maxAttempts}
+              </strong>
+              {won ? t.challengeSolved : t.challengeMissed}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 
@@ -539,7 +577,7 @@ function GameApp({
       if (id === requestId.current) setPending(false);
     }
   }
-  async function createChallenge(movie: PublicMovie) {
+  async function createChallenge(movie: PublicMovie, gameId?: string) {
     if (busy) return;
     setPending(true);
     setError(null);
@@ -547,7 +585,8 @@ function GameApp({
     setChallengeCopyStatus(null);
     const id = requestId.current;
     try {
-      const value = await gameApi<{ path: string }>("/challenges", { movieId: movie.id });
+      const source = gameId ? { gameId } : { movieId: movie.id };
+      const value = await gameApi<{ path: string }>("/challenges", source);
       if (id === requestId.current) {
         setCreatedChallenge({ path: value.path, movie });
       }
@@ -660,6 +699,12 @@ function GameApp({
       : path === "/unlimited" || path.startsWith("/unlimited/")
         ? "unlimited"
         : "daily";
+  const subtitle = {
+    daily: t.intro,
+    archive: archiveList ? t.archiveIntro : null,
+    challenge: builder ? t.challengeIntro : t.friend,
+    unlimited: t.headline,
+  }[mode];
   const dateFormat = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
     day: "numeric",
     month: "long",
@@ -721,158 +766,158 @@ function GameApp({
   );
   return (
     <>
-      <header className="site-header">
-        <a
-          className="brand"
-          href="/"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate("/");
-          }}
+      {(builder ? !createdChallenge : game?.status === "playing" && !archiveList) && (
+        <button
+          type="button"
+          className="skip-link primary"
+          onClick={() => document.getElementById("movie-search")?.focus()}
         >
-          <img src="/icon.svg" width="38" height="38" alt="" />
-          <span>CineClue</span>
-        </a>
-        <nav className="mode-nav" aria-label={t.gameMode}>
-          <button
-            type="button"
-            aria-current={mode === "daily" ? "page" : undefined}
-            onClick={() => navigate("/")}
-          >
-            {t.daily}
-            <span className="live-dot" />
-          </button>
-          <button
-            type="button"
-            aria-current={mode === "archive" ? "page" : undefined}
-            onClick={() => navigate("/archive")}
-          >
-            {t.archive}
-          </button>
-          <button
-            type="button"
-            aria-current={mode === "unlimited" ? "page" : undefined}
-            onClick={() => {
-              if (path !== "/unlimited" || builder) navigate("/unlimited");
+          {t.placeholder}
+        </button>
+      )}
+      <header className="site-header">
+        <div className="header-inner">
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/");
             }}
-            disabled={busy}
           >
-            {t.unlimited}
-          </button>
-          <button
-            type="button"
-            aria-current={mode === "challenge" ? "page" : undefined}
-            onClick={() => {
-              if (path !== "/challenge") navigate("/challenge");
-              setCreatedChallenge(null);
-              setError(null);
-              setNotice("");
-            }}
-            disabled={busy}
-          >
-            {t.challenge}
-          </button>
-        </nav>
-        <div className="utilities">
-          <button
-            type="button"
-            className="utility-button help-button"
-            aria-label={t.help}
-            title={t.help}
-            onClick={() => setShowHelp(true)}
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M8 8a4 4 0 1 1 6.5 3.1C13 12.2 12 12.8 12 15"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              <circle cx="12" cy="19" r="1.2" fill="currentColor" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="utility-button"
-            onClick={() => setShowStats(true)}
-            disabled={!ready || authPending}
-            aria-label={t.stats}
-            title={t.stats}
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M3 3v17a1 1 0 0 0 1 1h17"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-              <rect x="6" y="13" width="3" height="5" rx="0.8" fill="currentColor" />
-              <rect x="11" y="9" width="3" height="9" rx="0.8" fill="currentColor" />
-              <rect x="16" y="4" width="3" height="14" rx="0.8" fill="currentColor" />
-            </svg>
-          </button>
-          <span className="theme-control">
-            <select
-              value={theme}
-              onChange={(e) => setTheme(e.target.value as Theme)}
-              aria-label={t.system}
-              className="theme-select"
+            <img src="/icon.svg" width="32" height="32" alt="" />
+            <span>CineClue</span>
+          </a>
+          <nav className="mode-nav" aria-label={t.gameMode}>
+            <button
+              type="button"
+              aria-current={mode === "daily" ? "page" : undefined}
+              onClick={() => navigate("/")}
             >
-              <option value="system">
-                {themeIcons.system} {t.system}
-              </option>
-              <option value="light">
-                {themeIcons.light} {t.light}
-              </option>
-              <option value="dark">
-                {themeIcons.dark} {t.dark}
-              </option>
-            </select>
-            <span className="theme-icon" aria-hidden="true">
-              {themeIcons[theme]}
-            </span>
-          </span>
-          <select
-            className="language-select"
-            data-locale={locale}
-            value={locale}
-            onChange={(e) => {
-              if (isLocale(e.target.value)) setLocale(e.target.value);
-            }}
-            aria-label={t.language}
-            title={`${t.language}: ${languages.find((language) => language.code === locale)?.name}`}
-          >
-            {languages.map((language) => (
-              <option
-                key={language.code}
-                value={language.code}
-                lang={language.code}
-                aria-label={language.name}
+              {t.daily}
+              <span className="live-dot" />
+            </button>
+            <button
+              type="button"
+              aria-current={mode === "archive" ? "page" : undefined}
+              onClick={() => navigate("/archive")}
+            >
+              {t.archive}
+            </button>
+            <button
+              type="button"
+              aria-current={mode === "unlimited" ? "page" : undefined}
+              onClick={() => {
+                if (path !== "/unlimited" || builder) navigate("/unlimited");
+              }}
+              disabled={busy}
+            >
+              {t.unlimited}
+            </button>
+            <button
+              type="button"
+              aria-current={mode === "challenge" ? "page" : undefined}
+              onClick={() => {
+                if (path !== "/challenge") navigate("/challenge");
+                setCreatedChallenge(null);
+                setError(null);
+                setNotice("");
+              }}
+              disabled={busy}
+            >
+              {t.challenge}
+            </button>
+          </nav>
+          <div className="utilities">
+            <button
+              type="button"
+              className="utility-button"
+              aria-label={t.help}
+              title={t.help}
+              onClick={() => setShowHelp(true)}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                aria-hidden="true"
               >
-                {language.flag} {language.short}
-              </option>
-            ))}
-          </select>
+                <circle cx="12" cy="12" r="9" />
+                <path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5" />
+                <circle cx="12" cy="17" r="0.5" fill="currentColor" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="utility-button"
+              onClick={() => setShowStats(true)}
+              disabled={!ready || authPending}
+              aria-label={t.stats}
+              title={t.stats}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M6 19v-7m6 7V6m6 13V9" />
+              </svg>
+            </button>
+            <span className="theme-control">
+              <select
+                value={theme}
+                onChange={(e) => setTheme(e.target.value as Theme)}
+                aria-label={t.system}
+                className="theme-select"
+              >
+                <option value="system">
+                  {themeIcons.system} {t.system}
+                </option>
+                <option value="light">
+                  {themeIcons.light} {t.light}
+                </option>
+                <option value="dark">
+                  {themeIcons.dark} {t.dark}
+                </option>
+              </select>
+              <span className="theme-icon" aria-hidden="true">
+                {themeIcons[theme]}
+              </span>
+            </span>
+            <select
+              className="language-select"
+              data-locale={locale}
+              value={locale}
+              onChange={(e) => {
+                if (isLocale(e.target.value)) setLocale(e.target.value);
+              }}
+              aria-label={t.language}
+              title={`${t.language}: ${languages.find((language) => language.code === locale)?.name}`}
+            >
+              {languages.map((language) => (
+                <option
+                  key={language.code}
+                  value={language.code}
+                  lang={language.code}
+                  aria-label={language.name}
+                >
+                  {language.flag} {language.short}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </header>
       <main>
-        <section className={archiveList ? "intro archive-intro" : "intro"}>
-          <div className="intro-copy">
-            <h1>{archiveList ? t.archive : builder ? t.challengeTitle : t.headline}</h1>
-            <p>
-              {archiveList
-                ? t.archiveIntro
-                : builder
-                  ? t.challengeIntro
-                  : mode === "unlimited"
-                    ? t.practice
-                    : mode === "challenge"
-                      ? t.friend
-                      : t.intro}
-            </p>
-          </div>
-          {!archiveList && <FilmShelf label={t.posterArt} locale={locale} />}
-        </section>
         {session?.telegramBot && (
           <div className="telegram-account">
             <div className="telegram-account-copy">
@@ -897,6 +942,20 @@ function GameApp({
           </div>
         )}
         <section className="game-panel" aria-busy={busy && !sessionError}>
+          <div className="panel-heading">
+            <div className="game-title">
+              <h1>{builder ? t.challengeTitle : mode === "daily" ? t.today : t[mode]}</h1>
+              {game?.date && !builder && !archiveList && (
+                <time dateTime={game.date}>{formatDate(game.date)}</time>
+              )}
+              {subtitle && <p>{subtitle}</p>}
+            </div>
+            {!builder && !archiveList && (
+              <span className="attempt-count">
+                {game ? `${game.guesses.length} / ${game.maxAttempts}` : "— / 8"}
+              </span>
+            )}
+          </div>
           {archiveList ? (
             archivePage ? (
               <div className="archive-puzzles">
@@ -935,98 +994,22 @@ function GameApp({
               )
             )
           ) : builder ? (
-            <>
-              <div className="panel-heading">
-                <span>{t.challenge}</span>
-                <span>↗</span>
-              </div>
-              {challengeReady ?? (
-                <div className="search-area">
-                  <Search
-                    locale={locale}
-                    t={t}
-                    disabled={busy}
-                    dismissKeyboard={Boolean(bridge)}
-                    onSelect={createChallenge}
-                  />
-                </div>
-              )}
-            </>
+            (challengeReady ?? (
+              <Search
+                locale={locale}
+                t={t}
+                disabled={busy}
+                dismissKeyboard={Boolean(bridge)}
+                onSelect={createChallenge}
+              />
+            ))
           ) : (
             <>
-              <div className="panel-heading">
-                <span>
-                  <span className="tiny-square" /> {mode === "daily" ? t.today : t[mode]}{" "}
-                  {game?.date && (
-                    <small>
-                      <time dateTime={game.date}>{formatDate(game.date)}</time>
-                    </small>
-                  )}
-                </span>
-                <span className="attempt-count">
-                  {game ? `${game.guesses.length} / ${game.maxAttempts}` : "— / 8"}
-                </span>
-              </div>
               {(isArchive || mode === "challenge") && (
                 <div className="archive-return">
                   <a href="/" onClick={followRoute}>
                     {t.backToDaily}
                   </a>
-                </div>
-              )}
-              {mode === "unlimited" && (
-                <div className="game-options">
-                  <label>
-                    {t.difficulty}
-                    <select
-                      value={difficulty}
-                      onChange={(e) => setDifficulty(e.target.value as Difficulty)}
-                    >
-                      {(["easy", "normal", "hard"] as const).map((d) => (
-                        <option key={d} value={d}>
-                          {t[d]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    {t.pack}
-                    <select value={pack} onChange={(e) => setPack(e.target.value)}>
-                      {packs
-                        .filter((p) => p.id === "popular")
-                        .map((p) => (
-                          <option value={p.id} key={p.id}>
-                            {packName(p, locale)} ({p.counts?.[difficulty] ?? p.count})
-                          </option>
-                        ))}
-                      {(["genre", "country", "era", "director"] as const).map((category) => (
-                        <optgroup key={category} label={t[`${category}Collections`]}>
-                          {packs
-                            .filter(
-                              (p) => p.id !== "popular" && (p.category ?? "genre") === category,
-                            )
-                            .sort((a, b) =>
-                              category === "era"
-                                ? (a.rules?.yearMin ?? a.rules?.yearMax ?? 0) -
-                                  (b.rules?.yearMin ?? b.rules?.yearMax ?? 0)
-                                : packName(a, locale).localeCompare(packName(b, locale), locale),
-                            )
-                            .map((p) => (
-                              <option
-                                value={p.id}
-                                key={p.id}
-                                disabled={(p.counts?.[difficulty] ?? p.count) === 0}
-                              >
-                                {packName(p, locale)} ({p.counts?.[difficulty] ?? p.count})
-                              </option>
-                            ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="button" disabled={busy} onClick={() => void newUnlimited()}>
-                    {t.newGame} ↗
-                  </button>
                 </div>
               )}
               {!game && pending && !sessionError && (
@@ -1041,7 +1024,7 @@ function GameApp({
                     role="img"
                     aria-label={`${game.guesses.length} ${t.of} ${game.maxAttempts}`}
                   >
-                    {Array.from({ length: 8 }, (_, i) => (
+                    {Array.from({ length: game.maxAttempts }, (_, i) => (
                       <span
                         key={`slot-${i + 1}`}
                         className={
@@ -1055,25 +1038,20 @@ function GameApp({
                     ))}
                   </div>
                   {game.status === "playing" ? (
-                    <div className="search-area">
-                      <Search
-                        locale={locale}
-                        t={t}
-                        disabled={busy}
-                        dismissKeyboard={Boolean(bridge)}
-                        excluded={game.guesses.map((g) => g.movie.id)}
-                        onSelect={guess}
-                      />
-                    </div>
+                    <Search
+                      locale={locale}
+                      t={t}
+                      disabled={busy}
+                      dismissKeyboard={Boolean(bridge)}
+                      excluded={game.guesses.map((g) => g.movie.id)}
+                      onSelect={guess}
+                    />
                   ) : (
                     <section className={`finish ${game.status}`}>
                       {game.status === "won" && celebration === game.id && (
                         <Confetti key={game.id} />
                       )}
-                      <p className="eyebrow">
-                        {game.status === "won" ? "✓" : "↘"} {game.guesses.length} / 8
-                      </p>
-                      <h2>{t[game.status]}</h2>
+                      <FinishResult game={game} t={t} />
                       <p>{t.answer}</p>
                       {game.answer && (
                         <Answer key={game.answer.id} movie={game.answer} locale={locale} t={t} />
@@ -1096,7 +1074,7 @@ function GameApp({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => void createChallenge(unlimitedAnswer)}
+                              onClick={() => void createChallenge(unlimitedAnswer, game.id)}
                             >
                               {t.challengeFriend}
                             </button>
@@ -1109,6 +1087,10 @@ function GameApp({
                       )}
                     </section>
                   )}
+                </>
+              )}
+              <div className="meta-controls">
+                {game && (
                   <Hints
                     key={game.id}
                     game={game}
@@ -1117,9 +1099,63 @@ function GameApp({
                     pending={busy}
                     onUse={useHint}
                   />
-                  <Clues game={game} locale={locale} t={t} />
-                </>
-              )}
+                )}
+                {mode === "unlimited" && (
+                  <div className="game-options">
+                    <label>
+                      {t.difficulty}
+                      <select
+                        value={difficulty}
+                        onChange={(e) => setDifficulty(e.target.value as Difficulty)}
+                      >
+                        {(["easy", "normal", "hard"] as const).map((d) => (
+                          <option key={d} value={d}>
+                            {t[d]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t.pack}
+                      <select value={pack} onChange={(e) => setPack(e.target.value)}>
+                        {packs
+                          .filter((p) => p.id === "popular")
+                          .map((p) => (
+                            <option value={p.id} key={p.id}>
+                              {packName(p, locale)} ({p.counts?.[difficulty] ?? p.count})
+                            </option>
+                          ))}
+                        {(["genre", "country", "era", "director"] as const).map((category) => (
+                          <optgroup key={category} label={t[`${category}Collections`]}>
+                            {packs
+                              .filter(
+                                (p) => p.id !== "popular" && (p.category ?? "genre") === category,
+                              )
+                              .sort((a, b) =>
+                                category === "era"
+                                  ? (a.rules?.yearMin ?? a.rules?.yearMax ?? 0) -
+                                    (b.rules?.yearMin ?? b.rules?.yearMax ?? 0)
+                                  : packName(a, locale).localeCompare(packName(b, locale), locale),
+                              )
+                              .map((p) => (
+                                <option
+                                  value={p.id}
+                                  key={p.id}
+                                  disabled={(p.counts?.[difficulty] ?? p.count) === 0}
+                                >
+                                  {packName(p, locale)} ({p.counts?.[difficulty] ?? p.count})
+                                </option>
+                              ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="button" disabled={busy} onClick={() => void newUnlimited()}>
+                      {t.newGame} ↗
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           )}
           {displayError !== null && (
@@ -1153,6 +1189,7 @@ function GameApp({
             />
           )}
         </section>
+        {game && !archiveList && !builder && <Clues game={game} locale={locale} t={t} />}
         {!archiveList && <Tips t={t} />}
         <div className="below-game">
           {game?.mode === "daily" && !builder && (

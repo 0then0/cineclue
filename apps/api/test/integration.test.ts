@@ -631,6 +631,8 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     });
     expect(won.data.status).toBe("won");
     expect(won.data.answer.id).toBe(target.id);
+    expect(won.data).not.toHaveProperty("authorResult");
+    expect((await request("/challenges", player, { gameId: won.data.id })).r.status).toBe(404);
     const later = await request(`/challenges/${created.data.id}/guess`, player, {
       movieId: target.id,
     });
@@ -639,6 +641,69 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     expect(other.data.status).toBe("playing");
     expect(other.data.guesses).toEqual([]);
   });
+  it("requires a finished Unlimited game owned by the visitor and rejects forged results", async () => {
+    const owner = cookie();
+    const { id: gameId } = (await request("/unlimited", owner, {})).data;
+    expect((await request("/challenges", owner, { gameId })).r.status).toBe(404);
+    const { rows } = await pool.query("SELECT target_id FROM game_session WHERE id=$1", [gameId]);
+    const movieId = rows[0].target_id;
+    expect((await request(`/unlimited/${gameId}/guess`, owner, { movieId })).data.status).toBe(
+      "won",
+    );
+    expect((await request("/challenges", cookie(), { gameId })).r.status).toBe(404);
+    expect((await request("/challenges", owner, { gameId, movieId })).r.status).toBe(400);
+    expect((await request("/challenges", owner, { gameId, won: true, attempts: 1 })).r.status).toBe(
+      400,
+    );
+  });
+  it.each([
+    { won: true, attempts: 3, friendAttempts: 5 },
+    { won: false, attempts: 8, friendAttempts: 8 },
+  ])(
+    "reveals the saved Unlimited result (won: $won) only to a finished challenger",
+    async ({ won, attempts, friendAttempts }) => {
+      const owner = cookie();
+      const friend = cookie();
+      const { id: gameId } = (await request("/unlimited", owner, {})).data;
+      const { rows } = await pool.query("SELECT target_id FROM game_session WHERE id=$1", [gameId]);
+      const target = rows[0].target_id;
+      const wrong = catalog.movies.filter((m) => m.id !== target).slice(0, 8);
+      for (let i = 1; i <= attempts; i++) {
+        const movieId = won && i === attempts ? target : wrong[i - 1].id;
+        expect((await request(`/unlimited/${gameId}/guess`, owner, { movieId })).r.status).toBe(
+          200,
+        );
+      }
+      const created = await request("/challenges", owner, { gameId });
+      expect(created.r.status).toBe(201);
+      const { id } = created.data;
+      expect(created.data).toEqual({ id, path: `/challenge/${id}` });
+      const path = `/challenges/${id}`;
+      const start = (await request(path, friend)).data;
+      expect(start).not.toHaveProperty("authorResult");
+      expect(start.guesses).toEqual([]);
+      for (const movie of wrong.slice(0, friendAttempts - 1)) {
+        const guess = (await request(`${path}/guess`, friend, { movieId: movie.id })).data;
+        expect(guess.status).toBe("playing");
+        expect(guess).not.toHaveProperty("authorResult");
+      }
+      const hint = await request(`/games/${start.id}/hints`, friend, { kind: "genres" });
+      expect(hint.r.status).toBe(200);
+      expect(hint.data).not.toHaveProperty("authorResult");
+      expect((await request(path, friend)).data).not.toHaveProperty("authorResult");
+      const final = (
+        await request(`${path}/guess`, friend, { movieId: won ? target : wrong[7].id })
+      ).data;
+      expect(final).toMatchObject({
+        status: won ? "won" : "lost",
+        answer: { id: target },
+        authorResult: { won, attempts },
+      });
+      expect(final.guesses).toHaveLength(friendAttempts);
+      expect((await request(path, friend)).data).toEqual(final);
+      expect((await request(path, cookie())).data).not.toHaveProperty("authorResult");
+    },
+  );
   it("serializes concurrent moves and reveals after exactly eight misses", async () => {
     const target = catalog.movies[0],
       visitor = cookie();

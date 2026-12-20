@@ -139,7 +139,7 @@ export function Hints({
           >
             {t.hints}{" "}
             <span>
-              {t.hintsUsed}: {game.hints.used.length} / 2
+              <span className="sr-only">{t.hintsUsed}:</span> {game.hints.used.length} / 2
             </span>
           </button>
           <p>

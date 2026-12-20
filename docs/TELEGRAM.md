@@ -14,7 +14,7 @@ Keep the token and client secret in server settings. Leave the Telegram variable
 
 `https://t.me/<bot>?startapp` opens Daily. A Challenge link uses `https://t.me/<bot>?startapp=challenge_<UUID>`. CineClue accepts that ASCII form within Telegram's 512-character limit and opens `/challenge/<UUID>`. The URL and previews use generic game metadata. Android and iOS use the Telegram native Mini App bridge. The ordinary website uses the system share sheet or clipboard.
 
-After finishing Unlimited, choose **Challenge a friend** to create a challenge for the revealed film. **Copy link** copies the web link on the website and the Telegram deep link in the configured Mini App. **Share in Telegram** opens the share chooser with only the deep link. The recipient starts a new Challenge with zero guesses. The sender's Unlimited result stays available.
+After finishing Unlimited, choose **Challenge a friend** to create a challenge for the revealed film. **Copy link** copies the web link on the website and the Telegram deep link in the configured Mini App. **Share in Telegram** opens the share chooser with only the deep link. The recipient starts a new Challenge with zero guesses and sees both results only after finishing. The comparison remains available even if the sender closes the Mini App.
 
 ## Test acceptance
 

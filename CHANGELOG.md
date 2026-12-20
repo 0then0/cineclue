@@ -7,7 +7,7 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Added
 
-- Challenge a friend to the same mystery film from a finished Unlimited game with a spoiler-free link.
+- Challenge a friend to the same mystery film from a finished Unlimited game with a spoiler-free link. Friends see both results side by side only after finishing their Challenge.
 - Telegram accounts share completed Daily history, streaks and guess distribution across the website and Mini App. Local history and JSON transfer are available in Statistics.
 - Added PostgreSQL 19 to the database compatibility matrix.
 - Open CineClue's Daily and spoiler-free Challenge links in a Telegram Main Mini App. Use the same bot for optional website sign-in and today's account Daily. Guest play and local Daily history remain available.
@@ -25,6 +25,7 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Changed
 
+- Updated the CineClue logo, moved search above game settings and made film comparisons wrap on small screens while keeping large posters and portraits.
 - Standardized repository line endings, editor settings and ignored local files.
 - Added structured bug, feature and data correction reports and a pull request template.
 - Updated contributor, conduct and security guidance and linked the hosted application.

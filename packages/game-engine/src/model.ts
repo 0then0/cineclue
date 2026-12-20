@@ -61,6 +61,7 @@ export type GameView = {
   status: "playing" | "won" | "lost";
   guesses: GuessView[];
   answer?: Movie;
+  authorResult?: { won: boolean; attempts: number };
   nextPuzzleAt?: string;
   difficulty: Difficulty;
   hints: HintState;

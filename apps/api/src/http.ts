@@ -15,6 +15,7 @@ import type { TelegramConfig } from "./telegram.ts";
 const uuid = z.uuid();
 const hintBody = z.object({ kind: z.enum(hintKinds) }).strict();
 const guessBody = z.object({ movieId: z.string().min(1).max(120) }).strict();
+const challengeBody = z.union([guessBody, z.strictObject({ gameId: uuid })]);
 const dailyGuessBody = guessBody.extend({ gameId: uuid.optional() });
 const archiveDate = z.iso.date().refine((date) => !date.startsWith("0000"));
 const archiveOpenBody = z.strictObject({});
@@ -50,6 +51,7 @@ const mime: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
   ".png": "image/png",
   ".json": "application/json",
 };
@@ -253,13 +255,8 @@ export function createHandler(
         return send(200, await games.hint(id, visitor, b.kind, undefined, player?.key));
       }
       if (method === "POST" && path === "/api/challenges") {
-        const b = guessBody.parse(await body(req));
-        if (!catalog.byId.has(b.movieId)) throw new ApiError(422, "unknown_movie");
-        const { rows } = await pool.query(
-          "INSERT INTO challenge(target_id) VALUES($1) RETURNING id",
-          [b.movieId],
-        );
-        return send(201, { id: rows[0].id, path: `/challenge/${rows[0].id}` });
+        const id = await games.createChallenge(visitor, challengeBody.parse(await body(req)));
+        return send(201, { id, path: `/challenge/${id}` });
       }
       if (method === "POST" && path === "/api/unlimited") {
         const b = unlimitedBody.parse(await body(req));

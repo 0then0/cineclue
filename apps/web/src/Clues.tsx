@@ -8,6 +8,7 @@ import type {
 } from "../../../packages/game-engine/src/model.ts";
 import { countryName, entityName } from "./catalog-i18n.ts";
 import { countryCode } from "./countries.ts";
+import { FilmShelf } from "./FilmShelf.tsx";
 import { type Locale, type Messages, titleOf } from "./i18n.ts";
 import { flag, MediaCredits, MediaPicture, StudioLogo, useMovieMedia } from "./Media.tsx";
 import { clueKeys } from "./results.ts";
@@ -133,7 +134,8 @@ function Clue({
     />
   );
   return (
-    <div className={`clue ${value.status}`} data-kind={kind}>
+    <section className={`clue ${value.status}`} data-kind={kind}>
+      <h3>{t[kind]}</h3>
       <span className={`clue-status ${people ? "people-status" : ""}`} title={t[value.status]}>
         {mark}
         <span className={people ? undefined : "sr-only"}>{t[value.status]}</span>
@@ -182,7 +184,7 @@ function Clue({
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }
 function GuessCard({
@@ -200,37 +202,38 @@ function GuessCard({
   const title = titleOf(guess.movie, locale);
   return (
     <article className="guess">
-      <MediaPicture
-        key={media.poster?.url ?? guess.movie.id}
-        image={media.poster}
-        name={title}
-        poster
-      />
-      <div className="guess-main">
-        <div className="guess-heading">
-          <span className="guess-number">{String(number).padStart(2, "0")}</span>
-          <h2>{title}</h2>
+      <div className="guess-heading">
+        <MediaPicture
+          key={media.poster?.url ?? guess.movie.id}
+          image={media.poster}
+          name={title}
+          poster
+        />
+        <div>
+          <div className="guess-title">
+            <span className="guess-number">{String(number).padStart(2, "0")}</span>
+            <h2>{title}</h2>
+          </div>
           <span>{guess.movie.releaseYear}</span>
         </div>
-        <small className="clue-scroll-hint">{t.scrollClues}</small>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontal overflow needs keyboard focus for arrow-key scrolling. */}
-        <section className="clue-grid" aria-label={t.filmClues} tabIndex={0}>
-          {clueKeys
-            .filter((k) => k !== "actors" && k !== "directors")
-            .map((k) => (
-              <section key={k}>
-                <h3>{t[k]}</h3>
-                <Clue value={guess.comparison[k]} locale={locale} t={t} kind={k} media={media} />
-              </section>
-            ))}
-        </section>
       </div>
+      <section className="clue-grid" aria-label={t.filmClues}>
+        {clueKeys
+          .filter((k) => k !== "actors" && k !== "directors")
+          .map((k) => (
+            <Clue
+              key={k}
+              value={guess.comparison[k]}
+              locale={locale}
+              t={t}
+              kind={k}
+              media={media}
+            />
+          ))}
+      </section>
       <div className="guess-people">
         {(["directors", "actors"] as const).map((k) => (
-          <section key={k}>
-            <h3>{t[k]}</h3>
-            <Clue value={guess.comparison[k]} locale={locale} t={t} kind={k} media={media} />
-          </section>
+          <Clue key={k} value={guess.comparison[k]} locale={locale} t={t} kind={k} media={media} />
         ))}
       </div>
       <MediaCredits media={media} t={t} />
@@ -241,9 +244,7 @@ export function Clues({ game, locale, t }: { game: GameView; locale: Locale; t: 
   if (!game.guesses.length)
     return (
       <div className="empty-state">
-        <span className="empty-reel" aria-hidden="true">
-          ?<i>01</i>
-        </span>
+        <FilmShelf label={t.posterArt} locale={locale} />
         <h2>{t.emptyTitle}</h2>
         <p>{t.emptyText}</p>
         <div role="img" className="empty-clues" aria-label={t.emptyCells}>
