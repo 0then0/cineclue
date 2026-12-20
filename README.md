@@ -19,7 +19,7 @@
 
 Guess a mystery film through its connections to other movies. Each attempt compares the release year, director, genres, cast, runtime, countries and studios. Everyone gets the same Daily puzzle, with eight attempts to solve it.
 
-![CineClue in English: film comparisons with posters, cast portraits, studio logos and match indicators](docs/screenshot.jpg)
+![CineClue in English: Daily comparison for The Matrix with a poster, cast portraits, studio logos and match indicators](docs/screenshot.jpg)
 
 ## Features
 
