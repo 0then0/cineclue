@@ -23,6 +23,15 @@ const archiveGuessBody = guessBody.extend({ gameId: uuid });
 const archiveHintBody = hintBody.extend({ gameId: uuid });
 const oidcStartBody = z.strictObject({ returnTo: z.string().max(128) });
 const miniAppBody = z.strictObject({ initData: z.string().min(1).max(8192) });
+const roundBody = z.strictObject({
+  difficulty: z.enum(["easy", "normal", "hard"]),
+  pack: z
+    .string()
+    .min(1)
+    .max(80)
+    .refine((id) => id !== "popular" && !id.includes("\0")),
+  action: z.strictObject({ kind: z.enum(["next", "restart"]), gameId: uuid }).optional(),
+});
 const unlimitedBody = z
   .object({
     difficulty: z.enum(["easy", "normal", "hard"]).default("normal"),
@@ -258,6 +267,10 @@ export function createHandler(
         const id = await games.createChallenge(visitor, challengeBody.parse(await body(req)));
         return send(201, { id, path: `/challenge/${id}` });
       }
+      if (method === "POST" && path === "/api/unlimited/round") {
+        const b = roundBody.parse(await body(req));
+        return send(200, await games.round(visitor, b.difficulty, b.pack, b.action));
+      }
       if (method === "POST" && path === "/api/unlimited") {
         const b = unlimitedBody.parse(await body(req));
         return send(201, await games.unlimited(visitor, b.difficulty, b.pack));
@@ -277,12 +290,11 @@ export function createHandler(
       const unlimited = path.match(/^\/api\/unlimited\/([^/]+)(\/guess)?$/);
       if (unlimited) {
         const id = uuid.parse(unlimited[1]);
-        const game = await games.view(id, visitor);
-        if (game.mode !== "unlimited") throw new ApiError(404, "not_found");
         if (method === "GET" && !unlimited[2]) {
-          return send(200, game);
+          return send(200, await games.resumeUnlimited(id, visitor));
         }
         if (method === "POST" && unlimited[2]) {
+          await games.requireUnlimited(id, visitor);
           const b = guessBody.parse(await body(req));
           return send(200, await games.guess(id, visitor, b.movieId));
         }

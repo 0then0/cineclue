@@ -14,6 +14,7 @@ import {
   hintKinds,
   movieSchema,
   publicMovie,
+  type RoundProgress,
 } from "../../../packages/game-engine/src/index.ts";
 import type { Catalog } from "./catalog.ts";
 import { selectDaily } from "./daily.ts";
@@ -42,8 +43,48 @@ function requirePastDate(date: string) {
   if (date >= utcDate()) throw new ApiError(404, "archive_unavailable");
 }
 
+type Round = { id: string; pack: string; movie_ids: string[]; is_current: boolean };
+
+// Session status is the sole source of scores. A playing film still belongs to the remaining set.
+async function roundState(
+  client: PoolClient | typeof pool,
+  catalog: Catalog,
+  round: Round,
+  lock = false,
+) {
+  const { rows } = await client.query<{
+    id: string;
+    target_id: string;
+    status: GameView["status"];
+  }>(
+    `SELECT id, target_id, status FROM game_session WHERE round_id=$1
+     ORDER BY round_position ${lock ? "FOR SHARE" : ""}`,
+    [round.id],
+  );
+  const played = new Set(rows.filter((s) => s.status !== "playing").map((s) => s.target_id));
+  const remaining = round.movie_ids.filter((id) => !played.has(id));
+  const progress: RoundProgress = {
+    pack: round.pack,
+    completed: played.size,
+    total: round.movie_ids.length,
+    wins: rows.filter((s) => s.status === "won").length,
+    status: !remaining.length
+      ? "complete"
+      : !round.is_current || remaining.some((id) => !catalog.byId.has(id))
+        ? "blocked"
+        : "active",
+  };
+  return { progress, remaining, last: rows.at(-1) };
+}
+
+async function roundProgress(client: PoolClient | typeof pool, catalog: Catalog, id: string) {
+  const { rows } = await client.query<Round>("SELECT * FROM unlimited_round WHERE id=$1", [id]);
+  return (await roundState(client, catalog, rows[0])).progress;
+}
+
 async function lockPlayableSession(
   client: PoolClient,
+  catalog: Catalog,
   id: string,
   visitor: string,
   archiveDate?: string,
@@ -68,6 +109,10 @@ async function lockPlayableSession(
   if (session.status !== "playing") throw new ApiError(409, "game_finished");
   if (session.mode === "daily" && session.date !== utcDate()) {
     throw new ApiError(409, "daily_expired");
+  }
+  if (session.round_id) {
+    const progress = await roundProgress(client, catalog, session.round_id);
+    if (progress.status !== "active") throw new ApiError(409, "round_blocked");
   }
   return session;
 }
@@ -185,7 +230,7 @@ export class Games {
   async unlimited(visitor: string, difficulty: Difficulty, pack: string) {
     const recent = (
       await pool.query(
-        "SELECT target_id FROM game_session WHERE visitor_id=$1 AND mode='unlimited' ORDER BY created_at DESC LIMIT 20",
+        "SELECT target_id FROM game_session WHERE visitor_id=$1 AND mode='unlimited' AND round_id IS NULL ORDER BY created_at DESC LIMIT 20",
         [visitor],
       )
     ).rows.map((r) => r.target_id as string);
@@ -203,6 +248,71 @@ export class Games {
       [visitor, target.id, difficulty, JSON.stringify(target)],
     );
     return this.view(rows[0].id, visitor);
+  }
+  async round(
+    visitor: string,
+    difficulty: Difficulty,
+    pack: string,
+    action?: { kind: "next" | "restart"; gameId: string },
+  ): Promise<GameView> {
+    return transaction(async (client) => {
+      // Serialize even the first open, when there is no round row to lock yet.
+      const key = [visitor.toLowerCase(), pack, difficulty];
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        JSON.stringify(key),
+      ]);
+      const { rows } = await client.query<Round>(
+        "SELECT * FROM unlimited_round WHERE visitor_id=$1 AND pack=$2 AND difficulty=$3 AND is_current",
+        key,
+      );
+      const round = rows[0];
+      if (round) {
+        const { progress, remaining, last } = await roundState(client, this.catalog, round, true);
+        if (!last) throw new Error("Missing round session");
+        // A replayed action from another tab can only restore the latest game.
+        if (action?.gameId !== last.id) return this.view(last.id, visitor, client);
+        if (action.kind === "next" && last.status !== "playing" && progress.status === "active") {
+          return this.deal(
+            client,
+            visitor,
+            difficulty,
+            round.id,
+            remaining,
+            progress.completed + 1,
+          );
+        }
+        if (action.kind !== "restart" || progress.status === "active") {
+          return this.view(last.id, visitor, client);
+        }
+        await client.query("UPDATE unlimited_round SET is_current=false WHERE id=$1", [round.id]);
+      } else if (action) {
+        throw new ApiError(404, "not_found");
+      }
+      const ids = this.catalog.candidates(difficulty, pack).map((movie) => movie.id);
+      if (!ids.length) throw new ApiError(422, "no_candidates");
+      const created = await client.query<{ id: string }>(
+        "INSERT INTO unlimited_round(visitor_id,pack,difficulty,movie_ids) VALUES($1,$2,$3,$4) RETURNING id",
+        [...key, ids],
+      );
+      return this.deal(client, visitor, difficulty, created.rows[0].id, ids, 1);
+    });
+  }
+  private async deal(
+    client: PoolClient,
+    visitor: string,
+    difficulty: Difficulty,
+    roundId: string,
+    available: string[],
+    position: number,
+  ) {
+    const target = this.catalog.byId.get(available[randomInt(available.length)]);
+    if (!target) throw new ApiError(409, "round_blocked");
+    const game = await client.query<{ id: string }>(
+      `INSERT INTO game_session(visitor_id,mode,target_id,difficulty,target_snapshot,round_id,round_position)
+         VALUES($1,'unlimited',$2,$3,$4,$5,$6) RETURNING id`,
+      [visitor, target.id, difficulty, JSON.stringify(target), roundId, position],
+    );
+    return this.view(game.rows[0].id, visitor, client);
   }
   async createChallenge(visitor: string, source: { movieId: string } | { gameId: string }) {
     if ("movieId" in source) {
@@ -244,6 +354,20 @@ export class Games {
     );
     return this.view(rows[0].id, visitor);
   }
+  async resumeUnlimited(id: string, visitor: string) {
+    return transaction(async (client) => {
+      // Keep session status, guesses, hints and score consistent across concurrent reads and moves.
+      await this.requireUnlimited(id, visitor, client);
+      return this.view(id, visitor, client);
+    });
+  }
+  async requireUnlimited(id: string, visitor: string, client?: PoolClient) {
+    const result = await (client ?? pool).query(
+      `SELECT id FROM game_session WHERE id=$1 AND visitor_id=$2 AND mode='unlimited' ${client ? "FOR SHARE" : ""}`,
+      [id, visitor],
+    );
+    if (!result.rowCount) throw new ApiError(404, "not_found");
+  }
   async view(
     id: string,
     visitor: string,
@@ -252,6 +376,7 @@ export class Games {
     const { rows } = await client.query(sessionByVisitor, [id, visitor]);
     const s = rows[0];
     if (!s) throw new ApiError(404, "not_found");
+    const round = s.round_id ? await roundProgress(client, this.catalog, s.round_id) : undefined;
     let authorResult: GameView["authorResult"];
     if (s.mode === "challenge" && s.status !== "playing") {
       const result = await client.query(
@@ -263,11 +388,15 @@ export class Games {
     }
     const guesses: GuessView[] = (
       await client.query(
-        "SELECT movie_id,comparison FROM guess WHERE game_id=$1 ORDER BY ordinal",
+        // A missing round film may already be in the guess history. The FK retains its public fields.
+        round
+          ? `SELECT m.id, m.title, m.titles, m.original_title AS "originalTitle", m.release_year AS "releaseYear", g.comparison
+             FROM guess g JOIN movie m ON m.id=g.movie_id WHERE g.game_id=$1 ORDER BY g.ordinal`
+          : "SELECT movie_id,comparison FROM guess WHERE game_id=$1 ORDER BY ordinal",
         [id],
       )
     ).rows.map((g) => {
-      const m = this.catalog.byId.get(g.movie_id);
+      const m = round ? g : this.catalog.byId.get(g.movie_id);
       if (!m) throw new Error("Catalog missing guess");
       return {
         movie: publicMovie(m),
@@ -313,6 +442,7 @@ export class Games {
       difficulty: s.difficulty,
       ...(s.mode === "daily" && s.date ? { nextPuzzleAt: nextMidnight(s.date) } : {}),
       ...(s.status !== "playing" ? { answer: target } : {}),
+      ...(round ? { round } : {}),
       ...(authorResult ? { authorResult } : {}),
     };
   }
@@ -324,7 +454,14 @@ export class Games {
     dailyVisitor?: string,
   ): Promise<GameView> {
     return transaction(async (client) => {
-      const s = await lockPlayableSession(client, id, visitor, archiveDate, dailyVisitor);
+      const s = await lockPlayableSession(
+        client,
+        this.catalog,
+        id,
+        visitor,
+        archiveDate,
+        dailyVisitor,
+      );
       const view = await this.view(id, s.visitor_id, client);
       if (view.hints.used.some((h) => h.kind === kind)) throw new ApiError(409, "hint_used");
       if (view.hints.remaining === 0) throw new ApiError(409, "hints_locked");
@@ -345,7 +482,7 @@ export class Games {
     const movie = this.catalog.byId.get(movieId);
     if (!movie) throw new ApiError(422, "unknown_movie");
     return transaction(async (client) => {
-      const s = await lockPlayableSession(client, id, visitor, archiveDate);
+      const s = await lockPlayableSession(client, this.catalog, id, visitor, archiveDate);
       const previous = (await client.query("SELECT movie_id FROM guess WHERE game_id=$1", [id]))
         .rows;
       if (previous.some((g) => g.movie_id === movieId)) throw new ApiError(409, "already_guessed");

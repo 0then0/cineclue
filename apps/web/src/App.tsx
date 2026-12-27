@@ -273,6 +273,19 @@ function GameApp({
     [storageKey],
   );
   const unlimitedSession = useRef<UnlimitedSession | null>(readUnlimitedSession(player));
+  const rememberUnlimited = useCallback(
+    (value: GameView, pack: string) => {
+      const saved = {
+        id: value.id,
+        pack: value.round?.pack ?? pack,
+        roundDifficulty: value.round ? value.difficulty : undefined,
+      };
+      unlimitedSession.current = saved;
+      saveUnlimitedSession(saved, player);
+      return saved;
+    },
+    [player],
+  );
   const startingUnlimited = useRef<Promise<GameView> | null>(null);
   const startUnlimited = useCallback(
     (difficulty: Difficulty, pack: string) => {
@@ -280,9 +293,7 @@ function GameApp({
       if (!startingUnlimited.current) {
         startingUnlimited.current = gameApi<GameView>("/unlimited", { difficulty, pack })
           .then((value) => {
-            const saved = { id: value.id, pack };
-            unlimitedSession.current = saved;
-            saveUnlimitedSession(saved, player);
+            rememberUnlimited(value, pack);
             return value;
           })
           .finally(() => {
@@ -291,7 +302,7 @@ function GameApp({
       }
       return startingUnlimited.current;
     },
-    [gameApi, player],
+    [gameApi, rememberUnlimited],
   );
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -389,7 +400,13 @@ function GameApp({
           value = await gameApi<GameView>(path, {});
         } else if (path === "/unlimited") {
           const active = unlimitedSession.current;
-          if (active) {
+          if (active?.roundDifficulty) {
+            // Another tab may already have advanced the round.
+            value = await gameApi<GameView>("/unlimited/round", {
+              pack: active.pack,
+              difficulty: active.roundDifficulty,
+            });
+          } else if (active) {
             try {
               value = await gameApi<GameView>(`/unlimited/${encodeURIComponent(active.id)}`);
             } catch (e) {
@@ -419,9 +436,10 @@ function GameApp({
           if (!player) persistDailyResult(value, id);
           if (value.mode === "unlimited") {
             const active = unlimitedSession.current;
-            const saved = { id: value.id, pack: active?.id === value.id ? active.pack : "popular" };
-            unlimitedSession.current = saved;
-            saveUnlimitedSession(saved, player);
+            const saved = rememberUnlimited(
+              value,
+              active?.id === value.id ? active.pack : "popular",
+            );
             setDifficulty(value.difficulty);
             setPack(saved.pack);
             if (legacyUnlimited) {
@@ -453,6 +471,7 @@ function GameApp({
       persistDailyResult,
       player,
       ready,
+      rememberUnlimited,
       startUnlimited,
     ],
   );
@@ -511,6 +530,9 @@ function GameApp({
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, [storageKey]);
+  function isBlockedMove(error: unknown, id: number) {
+    return id === requestId.current && error instanceof HttpError && error.code === "round_blocked";
+  }
   async function guess(movie: PublicMovie) {
     if (!game || pending || authPending) return;
     setPending(true);
@@ -534,6 +556,7 @@ function GameApp({
         if (value.status === "won" && game.status === "playing") setCelebration(value.id);
       }
     } catch (e) {
+      if (isBlockedMove(e, id)) return load();
       if (id === requestId.current) setError(e);
       throw e;
     } finally {
@@ -550,20 +573,35 @@ function GameApp({
           ? await gameApi<GameView>(`/archive/${game.date}/hints`, { kind, gameId: game.id })
           : await gameApi<GameView>(`/games/${game.id}/hints`, { kind });
       if (id === requestId.current) setGame(value);
+    } catch (e) {
+      if (isBlockedMove(e, id)) return load();
+      throw e;
     } finally {
       if (id === requestId.current) setPending(false);
     }
   }
-  async function newUnlimited() {
+  async function newUnlimited(command?: "open" | "next" | "restart") {
+    if (busy) return;
     setPending(true);
     setError(null);
     const id = ++requestId.current;
     try {
-      const value = await startUnlimited(difficulty, pack);
+      const value = command
+        ? await gameApi<GameView>(
+            "/unlimited/round",
+            command !== "open" && game?.round
+              ? {
+                  pack: game.round.pack,
+                  difficulty: game.difficulty,
+                  action: { kind: command, gameId: game.id },
+                }
+              : { pack, difficulty },
+          )
+        : await startUnlimited(difficulty, pack);
       if (id === requestId.current) {
-        const saved = { id: value.id, pack };
-        unlimitedSession.current = saved;
-        saveUnlimitedSession(saved, player);
+        const saved = rememberUnlimited(value, pack);
+        setPack(saved.pack);
+        setDifficulty(value.difficulty);
         setGame(value);
         setCreatedChallenge(null);
         setChallengeError(null);
@@ -715,6 +753,10 @@ function GameApp({
   const unavailableChallenge = error instanceof HttpError && error.code === "challenge_unavailable";
   const displayError = sessionError ?? error;
   const busy = !ready || pending || authPending;
+  const round = game?.round;
+  const roundPack = packs.find((p) => p.id === round?.pack);
+  const roundBlocked = round?.status === "blocked";
+  const restart = roundBlocked || round?.status === "complete";
   const unlimitedAnswer =
     game?.mode === "unlimited" && game.status !== "playing" ? game.answer : undefined;
   const ChallengeHeading = builder ? "h2" : "h3";
@@ -766,7 +808,9 @@ function GameApp({
   );
   return (
     <>
-      {(builder ? !createdChallenge : game?.status === "playing" && !archiveList) && (
+      {(builder
+        ? !createdChallenge
+        : game?.status === "playing" && !roundBlocked && !archiveList) && (
         <button
           type="button"
           className="skip-link primary"
@@ -1019,6 +1063,22 @@ function GameApp({
               )}
               {game && (
                 <>
+                  {round && (
+                    <div className="round-progress" role="status">
+                      <strong>
+                        {roundPack ? packName(roundPack, locale) : round.pack} ·{" "}
+                        {t[game.difficulty]}
+                      </strong>
+                      <span>
+                        {t.played} {round.completed} / {round.total}
+                      </span>
+                      <span>
+                        {t.wins} {round.wins}
+                      </span>
+                      {round.status === "complete" && <strong>{t.roundComplete}</strong>}
+                      {roundBlocked && <p>{t.round_blocked}</p>}
+                    </div>
+                  )}
                   <div
                     className="attempt-track"
                     role="img"
@@ -1037,8 +1097,17 @@ function GameApp({
                       />
                     ))}
                   </div>
-                  {game.status === "playing" ? (
+                  {roundBlocked && game.status === "playing" ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void newUnlimited("restart")}
+                    >
+                      {t.restartRound}
+                    </button>
+                  ) : game.status === "playing" ? (
                     <Search
+                      key={game.id}
                       locale={locale}
                       t={t}
                       disabled={busy}
@@ -1063,9 +1132,15 @@ function GameApp({
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => (isArchive ? navigate("/archive") : void newUnlimited())}
+                          onClick={() =>
+                            isArchive
+                              ? navigate("/archive")
+                              : void newUnlimited(
+                                  round ? (restart ? "restart" : "next") : undefined,
+                                )
+                          }
                         >
-                          {isArchive ? t.archive : t.next}
+                          {isArchive ? t.archive : restart ? t.restartRound : t.next}
                         </button>
                       </div>
                       {unlimitedAnswer &&
@@ -1090,7 +1165,7 @@ function GameApp({
                 </>
               )}
               <div className="meta-controls">
-                {game && (
+                {game && !roundBlocked && (
                   <Hints
                     key={game.id}
                     game={game}
@@ -1150,9 +1225,21 @@ function GameApp({
                         ))}
                       </select>
                     </label>
-                    <button type="button" disabled={busy} onClick={() => void newUnlimited()}>
-                      {t.newGame} ↗
-                    </button>
+                    <div className="game-actions">
+                      <button type="button" disabled={busy} onClick={() => void newUnlimited()}>
+                        {round ? t.regularGame : t.newGame} ↗
+                      </button>
+                      {pack !== "popular" &&
+                        (round?.pack !== pack || game?.difficulty !== difficulty) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void newUnlimited("open")}
+                          >
+                            {t.playCollection}
+                          </button>
+                        )}
+                    </div>
                   </div>
                 )}
               </div>

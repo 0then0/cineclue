@@ -53,7 +53,15 @@ export type PublicMovie = Pick<Movie, "id" | "title" | "titles" | "originalTitle
 export type GuessView = { movie: PublicMovie; comparison: Comparison };
 export type DailyRecord = { date: string; won: boolean; attempts: number };
 export type ArchivePage = { dates: string[]; nextBefore: string | null };
+export type RoundProgress = {
+  pack: string;
+  completed: number;
+  total: number;
+  wins: number;
+  status: "active" | "complete" | "blocked";
+};
 export type GameView = {
+  round?: RoundProgress;
   id: string;
   mode: Mode;
   date: string | null;

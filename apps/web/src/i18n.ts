@@ -142,6 +142,12 @@ const en = {
   shared: "Result shared or copied",
   next: "Play another film",
   newGame: "New game",
+  playCollection: "Play collection",
+  regularGame: "Regular game",
+  roundComplete: "Round complete",
+  restartRound: "Start a new round",
+  round_blocked:
+    "A film in this round is no longer available in the catalog. Start a new round to continue.",
   nextDaily: "Next Daily in",
   difficulty: "Difficulty",
   easy: "Easy",
@@ -181,7 +187,7 @@ const en = {
     "Underlined names appear in both films. A complete match requires the same set of values. Cast shows up to five actors in source credit order. Genres and subgenres are compared separately; expand +N to see the remaining values.",
   helpModes: "Game modes",
   helpDaily:
-    "Daily gives everyone the same film and resets at 00:00 UTC. Unlimited lets you choose a collection and difficulty. Challenge lets you choose a film and share a link with a friend.",
+    "Daily gives everyone the same film and resets at 00:00 UTC. Unlimited lets you choose a collection and difficulty. Play through a themed collection without repeats. Progress is saved separately for each difficulty. Challenge lets you choose a film and share a link with a friend.",
   emptyCells: "Your clues will appear here",
   played: "Played",
   wins: "Wins",
@@ -361,6 +367,12 @@ const ru: Record<keyof typeof en, string> = {
   shared: "Результат отправлен или скопирован",
   next: "Ещё один фильм",
   newGame: "Новая игра",
+  playCollection: "Пройти подборку",
+  regularGame: "Обычная игра",
+  roundComplete: "Круг завершён",
+  restartRound: "Начать новый круг",
+  round_blocked:
+    "Один из фильмов этого круга больше недоступен в каталоге. Чтобы продолжить, начните новый круг.",
   nextDaily: "Следующий фильм дня через",
   difficulty: "Сложность",
   easy: "Легко",
@@ -400,7 +412,7 @@ const ru: Record<keyof typeof en, string> = {
     "Общие имена подчёркнуты. Полное совпадение требует одинакового набора значений. Показаны до пяти актёров в порядке титров источника. Жанры и поджанры сравниваются отдельно. Нажмите +N, чтобы увидеть оставшиеся значения.",
   helpModes: "Режимы игры",
   helpDaily:
-    "Фильм дня одинаков для всех и обновляется в 00:00 UTC. В режиме «Без границ» можно выбрать подборку и сложность. В режиме «Вызов» выберите фильм и отправьте ссылку другу.",
+    "Фильм дня одинаков для всех и обновляется в 00:00 UTC. В режиме «Без границ» можно выбрать подборку и сложность. Тематическую подборку можно пройти без повторов. Прогресс сохраняется отдельно для каждой сложности. В режиме «Вызов» выберите фильм и отправьте ссылку другу.",
   emptyCells: "Здесь появятся ваши подсказки",
   played: "Сыграно",
   wins: "Побед",

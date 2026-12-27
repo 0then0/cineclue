@@ -1,4 +1,6 @@
-export type UnlimitedSession = { id: string; pack: string };
+import type { Difficulty } from "../../../packages/game-engine/src/model.ts";
+
+export type UnlimitedSession = { id: string; pack: string; roundDifficulty?: Difficulty };
 const storageKey = (player?: string) => `cineclue:unlimited:v1${player ? `:${player}` : ""}`;
 
 export function readUnlimitedSession(player?: string): UnlimitedSession | null {
@@ -12,8 +14,18 @@ export function readUnlimitedSession(player?: string): UnlimitedSession | null {
       value.id.length > 0 &&
       "pack" in value &&
       typeof value.pack === "string"
-    )
-      return { id: value.id, pack: value.pack };
+    ) {
+      const session: UnlimitedSession = { id: value.id, pack: value.pack };
+      if (
+        "roundDifficulty" in value &&
+        (value.roundDifficulty === "easy" ||
+          value.roundDifficulty === "normal" ||
+          value.roundDifficulty === "hard")
+      ) {
+        session.roundDifficulty = value.roundDifficulty;
+      }
+      return session;
+    }
   } catch {
     // Games still work in memory when browser storage is unavailable.
   }

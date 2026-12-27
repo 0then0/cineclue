@@ -550,6 +550,27 @@ h1::before {
   white-space: nowrap;
 }
 
+.round-progress {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-box);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.round-progress strong:first-child {
+  margin-right: auto;
+}
+.round-progress strong:last-child {
+  color: var(--success);
+}
+.round-progress p {
+  flex-basis: 100%;
+  color: var(--danger);
+}
 .attempt-track {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
@@ -823,7 +844,13 @@ h1::before {
   min-width: 0;
   max-width: 100%;
 }
+.game-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .game-options button {
+  flex: 1 1 auto;
   min-height: 38px;
   padding: 6px 14px;
   border-radius: var(--radius-box);
@@ -858,7 +885,7 @@ h1::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .game-options label:nth-child(2),
-  .game-options button {
+  .game-actions {
     grid-column: 1 / -1;
   }
 }

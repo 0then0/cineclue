@@ -38,6 +38,39 @@ Dates use the calendar format `YYYY-MM-DD`. Archive moves require a session owne
 - `GET /unlimited/{game_id}` resumes an owned session.
 - `POST /unlimited/{game_id}/guess` accepts `{ "movieId": "Q25188" }` and returns the updated session.
 
+Ordinary Unlimited excludes the visitor's last 20 ordinary Unlimited targets across all packs and difficulties. If that leaves no choice, it avoids only the latest target when possible. Collection rounds have separate history.
+
+### Collection rounds
+
+`POST /unlimited/round` opens or resumes a themed collection for this visitor. Both fields are required. Use a pack from `GET /packs` other than `popular`, and `easy`, `normal` or `hard`. Guests use the visitor cookie. Signed-in play has the same client and player scope as ordinary Unlimited. Each pack and difficulty has independent progress.
+
+```json
+{ "pack": "scorsese", "difficulty": "easy" }
+```
+
+The first open saves the eligible film IDs from `Catalog.candidates()` and starts one random game. Reopening returns the latest game, including guesses, hints or its finished result. The response is HTTP 200 with an Unlimited session and a `round` object like this one.
+
+```json
+{ "pack": "scorsese", "completed": 5, "total": 21, "wins": 3, "status": "active" }
+```
+
+Use the regular session read, guess, hint and Challenge routes. Only a win or an eighth miss counts as completed. Session responses never include the remaining list or future order. To advance, send the same pack and difficulty with an action referencing the session you just finished.
+
+```json
+{
+  "pack": "scorsese",
+  "difficulty": "easy",
+  "action": { "kind": "next", "gameId": "<session UUID>" }
+}
+```
+
+- `active` allows `next` after a result. The server draws uniformly from the unplayed films in the saved set. Changes to pack rules do not change that set.
+- `complete` keeps the final result and score. Opening or requesting `next` does not start another game.
+- `blocked` stops play if any unfinished film is missing from the catalog. Guesses and hints on a stopped playing session return 409 `round_blocked`. The unavailable film is not identified.
+- Only `complete` or `blocked` accepts `"kind": "restart"` with the latest game ID to start a fresh round from the current catalog. An empty selection returns 422 `no_candidates` without losing the previous result.
+
+Concurrent opens and repeated or inapplicable actions return the same latest session. An action without an existing round for this visitor and selection returns 404. A repeated final guess returns 409 `game_finished` and leaves the score unchanged.
+
 ## Challenges
 
 - `POST /challenges` accepts either `{ "movieId": "Q25188" }` for a selected film or `{ "gameId": "<UUID>" }` for a completed Unlimited game. Both return 201 with `{ "id": "<UUID>", "path": "/challenge/<UUID>" }`.
@@ -86,7 +119,7 @@ Errors use `{ "error": "code" }`:
 - **403:** `invalid_origin`.
 - **404:** `not_found`, `archive_unavailable`.
 - **405:** `method_not_allowed`.
-- **409:** `daily_expired`, `already_guessed`, `game_finished`, `hints_locked`, `hint_used`, `session_changed`.
+- **409:** `daily_expired`, `already_guessed`, `game_finished`, `round_blocked`, `hints_locked`, `hint_used`, `session_changed`.
 - **413:** `body_too_large`.
 - **415:** `json_required`.
 - **422:** `unknown_movie`, `no_candidates`, `hint_unavailable`.

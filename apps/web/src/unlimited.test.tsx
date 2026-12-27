@@ -161,6 +161,76 @@ function renderStoredGame(value: GameView, telegramBot?: string) {
   return { api, stored, ...render(<App />) };
 }
 
+it("offers restart immediately if the catalog changes during an Unlimited guess", async () => {
+  const round = { pack: "animation", total: 2, completed: 0, wins: 0, status: "active" } as const;
+  const { api } = renderStoredGame({ ...game, round });
+  const search = await screen.findByRole("combobox", { name: t.search });
+  const implementation = api.fetch.getMockImplementation();
+  if (!implementation) throw new Error("Missing API mock");
+  api.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/movies/search"))
+      return Response.json({ movies: [publicMovie(answer)] });
+    if (url === "/api/unlimited/first/guess")
+      return Response.json({ error: "round_blocked" }, { status: 409 });
+    if (url === "/api/unlimited/round")
+      return Response.json({ ...game, round: { ...round, status: "blocked" } });
+    return implementation(url, init);
+  });
+  fireEvent.change(search, { target: { value: answer.title } });
+  fireEvent.click(await screen.findByRole("option", { name: /Lanterns/ }));
+  await screen.findByRole("button", { name: t.restartRound });
+  expect(screen.getByText(t.round_blocked)).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: t.search })).toBeNull();
+  expect(screen.queryByRole("button", { name: t.placeholder })).toBeNull();
+  expect(api.created()).toHaveLength(0);
+});
+
+it.each(["complete", "blocked"] as const)(
+  "keeps a %s collection until an explicit restart of the displayed round",
+  async (status) => {
+    const complete = status === "complete";
+    const round = {
+      pack: "animation",
+      total: 1,
+      completed: complete ? 1 : 0,
+      wins: complete ? 1 : 0,
+      status,
+    };
+    const { api } = renderStoredGame({ ...(complete ? finishedGame("won") : game), round });
+    const restart = await screen.findByRole("button", { name: t.restartRound });
+    expect(screen.getByText(complete ? t.roundComplete : t.round_blocked)).toBeTruthy();
+    expect(screen.getByText(`${t.wins} ${round.wins}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t.next })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: t.search })).toBeNull();
+    if (complete) expect(screen.getByRole("button", { name: t.challengeFriend })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: t.difficulty }), {
+      target: { value: "hard" },
+    });
+    expect(api.fetch.mock.calls.some(([url]) => url === "/api/unlimited/round")).toBe(false);
+    api.fetch.mockResolvedValueOnce(
+      Response.json({
+        ...game,
+        id: "second",
+        round: { ...round, status: "active", completed: 0, wins: 0 },
+      }),
+    );
+    fireEvent.click(restart);
+    await screen.findByRole("combobox", { name: t.search });
+    expect(api.fetch).toHaveBeenCalledWith(
+      "/api/unlimited/round",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          pack: "animation",
+          difficulty: "normal",
+          action: { kind: "restart", gameId: game.id },
+        }),
+      }),
+    );
+    expect(api.created()).toHaveLength(0);
+  },
+);
+
 it.each([game, { ...game, status: "won" as const }])(
   "does not offer a friend challenge for a $status game without an answer",
   async (value) => {

@@ -7,6 +7,7 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Added
 
+- Play themed Unlimited collections without repeats. Each collection and difficulty saves your game, hints and wins, including for guests. See the final score and start another round when you choose.
 - Challenge a friend to the same mystery film from a finished Unlimited game with a spoiler-free link. Friends see both results side by side only after finishing their Challenge.
 - Telegram accounts share completed Daily history, streaks and guess distribution across the website and Mini App. Local history and JSON transfer are available in Statistics.
 - Added PostgreSQL 19 to the database compatibility matrix.

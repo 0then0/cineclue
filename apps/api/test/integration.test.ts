@@ -6,7 +6,11 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import netlifyApi from "../../../netlify/functions/api.ts";
 import cleanup from "../../../netlify/functions/cleanup.ts";
-import { compareMovies, compareSet } from "../../../packages/game-engine/src/index.ts";
+import {
+  compareMovies,
+  compareSet,
+  type GameView,
+} from "../../../packages/game-engine/src/index.ts";
 import { writeCatalog } from "../../../scripts/import_movies/seed-catalog.ts";
 import { Catalog, loadCatalog } from "../src/catalog.ts";
 import { selectDaily } from "../src/daily.ts";
@@ -740,6 +744,201 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     expect((await request(`/unlimited/${first.data.id}`, cookie())).r.status).toBe(404);
     expect((await request(`/unlimited/${first.data.id}`, visitor)).r.status).toBe(200);
     expect((await request("/unlimited", visitor, { pack: "unknown" })).r.status).toBe(422);
+  });
+  const roundPath = "/unlimited/round";
+  const scorsese = { pack: "scorsese", difficulty: "easy" };
+  async function storedTarget(id: string): Promise<string> {
+    return (await pool.query("SELECT target_id FROM game_session WHERE id=$1", [id])).rows[0]
+      .target_id;
+  }
+  it("plays the entire Unlimited Scorsese round once, including losses, and waits for restart", async () => {
+    const visitor = cookie();
+    const ids = catalog.candidates("easy", scorsese.pack).map((movie) => movie.id);
+    expect(ids.length).toBeGreaterThan(1);
+    const misses = catalog.movies.filter((m) => !ids.includes(m.id)).slice(0, 8);
+    const answers: string[] = [];
+    let wins = 0;
+    let game = (await request(roundPath, visitor, scorsese)).data;
+    for (let i = 0; i < ids.length; ++i) {
+      expect(game.status).toBe("playing");
+      expect(game.round).toEqual({
+        pack: scorsese.pack,
+        completed: i,
+        total: ids.length,
+        wins,
+        status: "active",
+      });
+      const endpoint = `/unlimited/${game.id}/guess`;
+      if (i % 2 === 0) {
+        const movieId = await storedTarget(game.id);
+        game = (await request(endpoint, visitor, { movieId })).data;
+        expect(game.status).toBe("won");
+        wins++;
+      } else {
+        for (const { id: movieId } of misses) {
+          expect(game.round.completed).toBe(i);
+          game = (await request(endpoint, visitor, { movieId })).data;
+        }
+        expect(game.status).toBe("lost");
+      }
+      answers.push(game.answer.id);
+      expect(game.round).toMatchObject({ completed: i + 1, wins });
+      const next = await request(roundPath, visitor, {
+        ...scorsese,
+        action: { kind: "next", gameId: game.id },
+      });
+      if (i + 1 === ids.length) expect(next.data).toEqual(game);
+      game = next.data;
+    }
+    expect(answers.sort()).toEqual(ids.sort());
+    expect(new Set(answers).size).toBe(ids.length);
+    expect(game.round).toEqual({
+      pack: scorsese.pack,
+      completed: ids.length,
+      total: ids.length,
+      wins,
+      status: "complete",
+    });
+    expect((await request(roundPath, visitor, scorsese)).data).toEqual(game);
+    const count = await pool.query(
+      "SELECT count(*)::int AS n FROM game_session WHERE visitor_id=$1",
+      [visitor.split("=")[1]],
+    );
+    expect(count.rows[0].n).toBe(ids.length);
+    expect((await request("/challenges", visitor, { gameId: game.id })).r.status).toBe(201);
+    const restart = () =>
+      request(roundPath, visitor, { ...scorsese, action: { kind: "restart", gameId: game.id } });
+    const [a, b] = await Promise.all([restart(), restart()]);
+    expect(a.data.id).not.toBe(game.id);
+    expect(a.data.round).toMatchObject({ completed: 0, wins: 0, status: "active" });
+    expect(b.data).toEqual(a.data);
+  });
+  it("serializes Unlimited round opens, guesses and advances and isolates visitors, packs and levels", async () => {
+    const owner = cookie();
+    const other = cookie();
+    const open = () => request(roundPath, owner, scorsese);
+    const [a, b] = await Promise.all([open(), open()]);
+    expect(a.r.status).toBe(200);
+    expect(a.data).toEqual(b.data);
+    const id = a.data.id;
+    const target = await storedTarget(id);
+    const endpoint = `/unlimited/${id}`;
+    expect((await request(endpoint, other)).r.status).toBe(404);
+    expect((await request(`${endpoint}/guess`, other, { movieId: target })).r.status).toBe(404);
+    expect((await request(roundPath, owner, { ...scorsese, pack: "popular" })).r.status).toBe(400);
+    const invalid = await request(roundPath, owner, { ...scorsese, pack: "bad\0pack" });
+    expect(invalid.r.status).toBe(400);
+    expect(invalid.data.error).toBe("invalid_input");
+    expect((await request(roundPath, owner, { ...scorsese, wins: 12 })).r.status).toBe(400);
+    const candidates = catalog.candidates("easy", scorsese.pack).map((m) => m.id);
+    const noSpoilers = (game: GameView) => {
+      expect(game.status).toBe("playing");
+      expect(game).not.toHaveProperty("answer");
+      expect(game.round).toEqual({
+        pack: scorsese.pack,
+        total: candidates.length,
+        completed: 0,
+        wins: 0,
+        status: "active",
+      });
+      const json = JSON.stringify(game);
+      for (const movieId of candidates) expect(json).not.toContain(JSON.stringify(movieId));
+    };
+    noSpoilers(a.data);
+    for (const { id: movieId } of catalog.movies
+      .filter((m) => !candidates.includes(m.id))
+      .slice(0, 3)) {
+      noSpoilers((await request(`${endpoint}/guess`, owner, { movieId })).data);
+    }
+    const hinted = (await request(`/games/${id}/hints`, owner, { kind: "decade" })).data;
+    noSpoilers(hinted);
+    expect(hinted.hints.used).toHaveLength(1);
+    expect((await request(endpoint, owner)).data).toEqual(hinted);
+    expect((await open()).data).toEqual(hinted);
+    expect(
+      (await request(roundPath, owner, { ...scorsese, action: { kind: "restart", gameId: id } }))
+        .data,
+    ).toEqual(hinted);
+    const finish = () => request(`${endpoint}/guess`, owner, { movieId: target });
+    const results = await Promise.all([finish(), finish()]);
+    expect(results.map((x) => x.r.status).sort()).toEqual([200, 409]);
+    expect((await finish()).data.error).toBe("game_finished");
+    const next = () =>
+      request(roundPath, owner, { ...scorsese, action: { kind: "next", gameId: id } });
+    const [first, second] = await Promise.all([next(), next()]);
+    expect(first.data).toEqual(second.data);
+    expect(first.data.id).not.toBe(id);
+    expect(first.data.round).toMatchObject({ completed: 1, wins: 1 });
+    for (const response of [
+      await request(roundPath, other, scorsese),
+      await request(roundPath, owner, { ...scorsese, difficulty: "hard" }),
+      await request(roundPath, owner, { ...scorsese, pack: "nolan" }),
+    ]) {
+      expect(response.data.id).not.toBe(first.data.id);
+      expect(response.data.round).toMatchObject({ completed: 0, wins: 0 });
+    }
+    expect((await open()).data).toEqual(first.data);
+  });
+  it("freezes Unlimited round membership, blocks a missing film and explicitly restarts with a single film", async () => {
+    const owner = cookie();
+    const [a, b, c] = catalog.candidates("easy", scorsese.pack);
+    const rules = { movieIds: [a.id, b.id] };
+    const pack = randomUUID();
+    catalog.packs.push({ id: pack, name: {}, description: {}, rules });
+    const options = { pack, difficulty: "easy" };
+    try {
+      const first = (await request(roundPath, owner, options)).data;
+      const movieId = await storedTarget(first.id);
+      const missing = movieId === a.id ? b : a;
+      const guessPath = `/unlimited/${first.id}/guess`;
+      const wrong = await request(guessPath, owner, { movieId: missing.id });
+      rules.movieIds = [c.id];
+      catalog.byId.delete(missing.id);
+      const paused = (await request(roundPath, owner, options)).data;
+      expect(paused.round.status).toBe("blocked");
+      expect(paused.guesses).toEqual(wrong.data.guesses);
+      expect(paused).not.toHaveProperty("answer");
+      expect((await request(guessPath, owner, { movieId })).data.error).toBe("round_blocked");
+      expect(
+        (await request(`/games/${first.id}/hints`, owner, { kind: "decade" })).data.error,
+      ).toBe("round_blocked");
+      catalog.byId.set(missing.id, missing);
+      const result = await request(guessPath, owner, { movieId });
+      expect(result.data.round).toMatchObject({ completed: 1, total: 2, status: "active" });
+      catalog.byId.delete(missing.id);
+      const blocked = await request(roundPath, owner, {
+        ...options,
+        action: { kind: "next", gameId: first.id },
+      });
+      expect(blocked.data.round).toEqual({
+        pack,
+        completed: 1,
+        total: 2,
+        wins: 1,
+        status: "blocked",
+      });
+      expect(blocked.data.guesses).toEqual(result.data.guesses);
+      const restarted = (
+        await request(roundPath, owner, {
+          ...options,
+          action: { kind: "restart", gameId: first.id },
+        })
+      ).data;
+      expect(restarted.round).toEqual({ pack, completed: 0, total: 1, wins: 0, status: "active" });
+      const done = await request(`/unlimited/${restarted.id}/guess`, owner, { movieId: c.id });
+      expect(done.data.round).toEqual({
+        pack,
+        completed: 1,
+        total: 1,
+        wins: 1,
+        status: "complete",
+      });
+      expect((await request(roundPath, owner, options)).data).toEqual(done.data);
+    } finally {
+      catalog.packs.pop();
+      catalog.byId.set(a.id, a);
+      catalog.byId.set(b.id, b);
+    }
   });
   it("rejects invalid input, forged attributes, cross-origin mutations and unknown routes", async () => {
     const c = cookie();
