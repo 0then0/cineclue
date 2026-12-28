@@ -1,4 +1,6 @@
-import type { DailyRecord, GameView } from "../../../packages/game-engine/src/model.ts";
+import type { DailyRecord, GameView, Status } from "../../../packages/game-engine/src/model.ts";
+import { dictionaries, type Messages } from "./i18n.ts";
+
 export const clueKeys = [
   "year",
   "directors",
@@ -8,21 +10,31 @@ export const clueKeys = [
   "countries",
   "studios",
 ] as const;
+export type ShareFormat = "grid" | "text";
+const cells: Record<Status, string> = { exact: "🟩", close: "🟨", partial: "🟨", miss: "🟥" };
+
 export function shareText(
   game: GameView,
-  labels = { daily: "Daily", archive: "Archive", challenge: "Challenge", unlimited: "Unlimited" },
+  labels: Messages = dictionaries.en,
+  format: ShareFormat = "grid",
 ) {
   const label = game.date ? `${labels[game.mode]} ${game.date}` : labels[game.mode];
-  const grid = game.guesses
-    .map((g) =>
-      clueKeys
-        .map(
-          (k) => ({ exact: "🟩", partial: "🟨", close: "🟨", miss: "🟥" })[g.comparison[k].status],
-        )
-        .join(""),
-    )
-    .join("\n");
-  return `CineClue · ${label}\n\n${grid}\n\n${game.status === "won" ? game.guesses.length : "X"}/${game.maxAttempts}`;
+  const rows = game.guesses.map(({ comparison }, index) => {
+    if (format === "grid") return clueKeys.map((key) => cells[comparison[key].status]).join("");
+
+    const parts = [`${labels.attempt} ${index + 1}`];
+    for (const status of ["exact", "close", "partial", "miss"] as const) {
+      const keys = clueKeys.filter((key) => comparison[key].status === status);
+      if (keys.length)
+        parts.push(`${labels[status]}: ${keys.map((key) => labels[key]).join(", ")}`);
+    }
+    return `${parts.join(". ")}.`;
+  });
+  const won = game.status === "won";
+  const score = `${won ? game.guesses.length : "X"}/${game.maxAttempts}`;
+  const result =
+    format === "grid" ? score : `${won ? labels.historyWin : labels.historyLoss}: ${score}`;
+  return `CineClue · ${label}\n\n${rows.join("\n")}\n\n${result}`;
 }
 export const dailyAttemptLimit = 8;
 export function stats(records: DailyRecord[], today = new Date().toISOString().slice(0, 10)) {

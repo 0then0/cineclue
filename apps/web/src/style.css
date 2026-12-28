@@ -1582,6 +1582,31 @@ footer {
   font-size: 12px;
   color: var(--muted);
 }
+.share-format {
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 14px;
+}
+.share-format legend {
+  margin: auto;
+  font-weight: 600;
+}
+.share-format label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.share-format input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-focus);
+}
 .challenge-scores {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1633,6 +1658,9 @@ footer {
   flex-wrap: wrap;
   justify-content: center;
   margin-top: 20px;
+}
+.share-format + .button-row {
+  margin-top: 6px;
 }
 .loading {
   text-align: center;

@@ -41,6 +41,8 @@ export function telegramGameLink(bot: string, path: string) {
   return `https://t.me/${bot}?startapp${id ? `=${prefix}${id}` : ""}`;
 }
 
+// Conservative client-side budget for the complete encoded URL, independent of startapp.
+export const telegramShareBudget = 2048;
 export function telegramShareLink(url: string, text: string) {
   return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
 }

@@ -33,7 +33,7 @@ import {
 import { MediaCredits, MediaPicture, useMovieMedia } from "./Media.tsx";
 import { usePlayerSession } from "./player-session.ts";
 import { readRecords, readStoredRecords, recordsKey, saveRecord } from "./records.ts";
-import { shareText } from "./results.ts";
+import { type ShareFormat, shareText } from "./results.ts";
 import { Search } from "./Search.tsx";
 import { type AccountStats, StatsDialog } from "./StatsDialog.tsx";
 import { Tips } from "./Tips.tsx";
@@ -42,6 +42,7 @@ import {
   isMiniApp,
   miniAppHistoryState,
   telegramGameLink,
+  telegramShareBudget,
   telegramShareLink,
   telegramWebApp,
 } from "./telegram.ts";
@@ -195,7 +196,10 @@ function GameApp({
   const [pack, setPack] = useState("popular");
   const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const [now, setNow] = useState(Date.now());
+  const [shareFormat, setShareFormat] = useState<ShareFormat>("grid");
   const [fallbackShare, setFallbackShare] = useState("");
+  const shareRequest = useRef(0);
+  const dailyGameId = useRef<string | null>(null);
   const [authPending, setAuthPending] = useState(false);
   const [authMessage, setAuthMessage] = useState<keyof Messages | null>(
     loginResult === "cancelled"
@@ -320,21 +324,29 @@ function GameApp({
       challengeInput.current?.focus();
     }
   }, [builder, createdChallenge]);
-  const changePath = useCallback((url: string) => {
-    if (url === activePath.current) return;
-    activePath.current = url;
-    requestId.current++;
-    setPath(url);
-    setGame(null);
-    setArchivePage(null);
-    setPending(true);
-    setError(null);
-    setCreatedChallenge(null);
-    setChallengeError(null);
+  const resetResult = useCallback(() => {
+    shareRequest.current++;
     setNotice("");
+    setShareFormat("grid");
     setFallbackShare("");
-    setCelebration(null);
   }, []);
+  const changePath = useCallback(
+    (url: string) => {
+      if (url === activePath.current) return;
+      activePath.current = url;
+      requestId.current++;
+      setPath(url);
+      setGame(null);
+      setArchivePage(null);
+      setPending(true);
+      setError(null);
+      setCreatedChallenge(null);
+      setChallengeError(null);
+      resetResult();
+      setCelebration(null);
+    },
+    [resetResult],
+  );
   useEffect(() => {
     const listener = () => changePath(route());
     window.addEventListener("popstate", listener);
@@ -433,6 +445,10 @@ function GameApp({
           value = await gameApi<GameView>(endpoint);
         }
         if (id === requestId.current) {
+          if (value.mode === "daily" && value.id !== dailyGameId.current) {
+            dailyGameId.current = value.id;
+            resetResult();
+          }
           if (!player) persistDailyResult(value, id);
           if (value.mode === "unlimited") {
             const active = unlimitedSession.current;
@@ -472,6 +488,7 @@ function GameApp({
       player,
       ready,
       rememberUnlimited,
+      resetResult,
       startUnlimited,
     ],
   );
@@ -605,8 +622,7 @@ function GameApp({
         setGame(value);
         setCreatedChallenge(null);
         setChallengeError(null);
-        setNotice("");
-        setFallbackShare("");
+        resetResult();
         navigate("/unlimited");
       }
     } catch (e) {
@@ -638,10 +654,18 @@ function GameApp({
       if (id === requestId.current) setPending(false);
     }
   }
+  function clearShareFeedback() {
+    shareRequest.current++;
+    setFallbackShare("");
+    if (notice !== "localUnavailable") setNotice("");
+  }
   async function share() {
     if (!game) return;
     const id = requestId.current;
-    const text = shareText(game, t);
+    const text = shareText(game, t, shareFormat);
+    clearShareFeedback();
+    const attempt = shareRequest.current;
+    const isCurrent = () => id === requestId.current && attempt === shareRequest.current;
     try {
       if (bridge?.openTelegramLink && session?.telegramBot) {
         try {
@@ -651,7 +675,13 @@ function GameApp({
               : game.mode === "daily"
                 ? telegramGameLink(session.telegramBot, "/")
                 : `${window.location.origin}${path}`;
-          bridge.openTelegramLink(telegramShareLink(url, text));
+          const link = telegramShareLink(url, text);
+          if (link.length > telegramShareBudget) {
+            setFallbackShare(`${url}\n${text}`);
+            setNotice("shareTooLong");
+            return;
+          }
+          bridge.openTelegramLink(link);
           return;
         } catch {
           // Use the system share sheet or clipboard if the native bridge is unavailable.
@@ -660,16 +690,17 @@ function GameApp({
       if (navigator.share) {
         try {
           await navigator.share({ text });
-          if (id === requestId.current) setNotice("shared");
+          if (isCurrent()) setNotice("shared");
           return;
         } catch (e) {
+          if (!isCurrent()) return;
           if (e instanceof DOMException && e.name === "AbortError") return;
         }
       }
       await navigator.clipboard.writeText(text);
-      if (id === requestId.current) setNotice("shared");
+      if (isCurrent()) setNotice("shared");
     } catch (e) {
-      if (id !== requestId.current) return;
+      if (!isCurrent()) return;
       if (e instanceof DOMException && e.name === "AbortError") return;
       setFallbackShare(text);
       setNotice("shareUnavailable");
@@ -942,7 +973,10 @@ function GameApp({
               data-locale={locale}
               value={locale}
               onChange={(e) => {
-                if (isLocale(e.target.value)) setLocale(e.target.value);
+                if (isLocale(e.target.value)) {
+                  setLocale(e.target.value);
+                  clearShareFeedback();
+                }
               }}
               aria-label={t.language}
               title={`${t.language}: ${languages.find((language) => language.code === locale)?.name}`}
@@ -1125,6 +1159,24 @@ function GameApp({
                       {game.answer && (
                         <Answer key={game.answer.id} movie={game.answer} locale={locale} t={t} />
                       )}
+                      <fieldset className="share-format">
+                        <legend>{t.shareFormat}</legend>
+                        {(["grid", "text"] as const).map((format) => (
+                          <label key={format}>
+                            <input
+                              type="radio"
+                              name="share-format"
+                              value={format}
+                              checked={shareFormat === format}
+                              onChange={() => {
+                                setShareFormat(format);
+                                clearShareFeedback();
+                              }}
+                            />
+                            {format === "grid" ? t.shareGrid : t.shareText}
+                          </label>
+                        ))}
+                      </fieldset>
                       <div className="button-row">
                         <button type="button" className="primary" onClick={() => void share()}>
                           {t.share} ↗
@@ -1261,15 +1313,14 @@ function GameApp({
               )}
             </div>
           )}
-          {notice && (
-            <p className="notice" role="status">
-              {t[notice as keyof Messages] ?? notice}
-            </p>
-          )}
+          <div id="game-notice" role="status">
+            {notice && <p className="notice">{t[notice as keyof Messages] ?? notice}</p>}
+          </div>
           {fallbackShare && (
             <textarea
               className="share-fallback"
               aria-label={t.share}
+              aria-describedby="game-notice"
               readOnly
               value={fallbackShare}
               onFocus={(e) => e.target.select()}

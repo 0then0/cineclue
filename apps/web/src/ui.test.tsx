@@ -10,6 +10,7 @@ import {
 import App from "./App.tsx";
 import { Clues } from "./Clues.tsx";
 import { dictionaries } from "./i18n.ts";
+import { shareText } from "./results.ts";
 import { Search } from "./Search.tsx";
 
 const movie = {
@@ -277,6 +278,78 @@ it("attributes a mixed TMDB catalog independently of image loading", async () =>
   expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
 });
 
+const finished: GameView = {
+  ...playing,
+  status: "won",
+  answer: movie,
+  guesses: [{ movie: publicMovie(movie), comparison: compareMovies(movie, movie) }],
+};
+function renderDaily(current = () => finished) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url === "/api/session")
+        return Response.json({ player: null, telegramBot: null, guestDaily: false });
+      if (url === "/api/packs") return Response.json({ packs: [], catalogSize: 1 });
+      if (url.startsWith("/api/media/")) return Response.json({ people: {}, countries: {} });
+      return Response.json(current());
+    }),
+  );
+  render(<App />);
+}
+
+it("ignores an earlier share failure after switching to text and sharing again", async () => {
+  const first = Promise.withResolvers<void>();
+  const share = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValue(new Error("Blocked"));
+  const copy = vi.fn().mockRejectedValue(new Error("Denied"));
+  vi.stubGlobal("navigator", { language: "en", share, clipboard: { writeText: copy } });
+  renderDaily();
+  const t = dictionaries.en;
+  const button = await screen.findByRole("button", { name: /Share result/ });
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("radio", { name: t.shareText }));
+  fireEvent.click(button);
+  const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: t.share });
+  expect(field.value).toContain("Guess 1.");
+  await act(async () => first.reject(new Error("Late failure")));
+  expect(copy).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("textbox", { name: t.share })).toHaveProperty(
+    "value",
+    shareText(finished, t, "text"),
+  );
+});
+
+it("drops the previous Daily result and starts the next puzzle in grid format", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    vi.setSystemTime(new Date("2099-10-21T23:59:59Z"));
+    vi.stubGlobal("navigator", { language: "en" });
+    let current = finished;
+    renderDaily(() => current);
+    const t = dictionaries.en;
+    fireEvent.click(await screen.findByRole("radio", { name: t.shareText }));
+    fireEvent.click(screen.getByRole("button", { name: /Share result/ }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: t.share }).value).toContain(
+      "2099-10-21",
+    );
+    current = {
+      ...finished,
+      id: "tomorrow",
+      date: "2099-10-22",
+      nextPuzzleAt: "2099-10-23T00:00:00Z",
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByRole("time").getAttribute("datetime")).toBe("2099-10-22");
+    expect(screen.queryByRole("textbox", { name: t.share })).toBeNull();
+    expect(screen.queryByText(t.shareUnavailable)).toBeNull();
+    expect(screen.getByRole("radio", { name: t.shareGrid, checked: true })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each(["success", "blocked", "cancelled", "missing", "both-fail"])(
   "handles result sharing: %s",
   async (mode) => {
@@ -301,38 +374,30 @@ it.each(["success", "blocked", "cancelled", "missing", "both-fail"])(
         mode === "both-fail" ? Promise.reject(new Error("Denied")) : Promise.resolve(),
       );
     vi.stubGlobal("navigator", { language: "en", share, clipboard: { writeText: copy } });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation((url: string) =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify(
-              url.endsWith("/packs")
-                ? { packs: [], catalogSize: 1 }
-                : url.includes("/media/")
-                  ? { people: {}, countries: {} }
-                  : {
-                      ...playing,
-                      status: "won",
-                      answer: movie,
-                      guesses: [
-                        { movie: publicMovie(movie), comparison: compareMovies(movie, movie) },
-                      ],
-                    },
-            ),
-          ),
-        ),
-      ),
-    );
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: /Share result/ }));
+    renderDaily();
+    const button = await screen.findByRole("button", { name: /Share result/ });
+    const t = dictionaries.en;
+    expect(screen.getByRole("group", { name: t.shareFormat })).toBeTruthy();
+    const grid = screen.getByRole("radio", { name: t.shareGrid, checked: true });
+    fireEvent.click(screen.getByRole("radio", { name: t.shareText }));
+    fireEvent.click(button);
+    const text = shareText(finished, t, "text");
+    if (share) expect(share).toHaveBeenCalledWith({ text });
     await waitFor(() => {
       if (mode === "blocked" || mode === "missing" || mode === "both-fail")
-        expect(copy).toHaveBeenCalledTimes(1);
+        expect(copy.mock.calls).toEqual([[text]]);
       else expect(copy).not.toHaveBeenCalled();
-      if (mode === "both-fail") expect(document.querySelector(".share-fallback")).toBeTruthy();
+      if (mode === "both-fail")
+        expect(screen.getByRole("textbox", { name: t.share })).toHaveProperty("value", text);
       else expect(document.querySelector(".share-fallback")).toBeNull();
     });
+    fireEvent.click(grid);
+    expect(screen.queryByRole("textbox", { name: t.share })).toBeNull();
+    if (mode === "success") {
+      fireEvent.click(button);
+      expect(share).toHaveBeenLastCalledWith({ text: shareText(finished) });
+      await screen.findByText(t.shared);
+    }
   },
 );
 it("preserves a Daily record saved by another tab after mount", async () => {

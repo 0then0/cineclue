@@ -8,7 +8,9 @@ import {
   publicMovie,
 } from "../../../packages/game-engine/src/index.ts";
 import App from "./App.tsx";
-import { dictionaries } from "./i18n.ts";
+import { dictionaries, languages } from "./i18n.ts";
+import { shareText } from "./results.ts";
+import { telegramShareBudget, telegramShareLink } from "./telegram.ts";
 
 const key = "cineclue:unlimited:v1";
 const t = dictionaries.en;
@@ -293,6 +295,49 @@ it("blocks duplicate requests and retries a failed challenge without reloading t
   expect(screen.getByRole("heading", { name: t.won })).toBeTruthy();
 });
 
+it.each(languages)(
+  "keeps the Challenge link and all eight guesses when sharing in $code",
+  async ({ code }) => {
+    const labels = dictionaries[code];
+    localStorage.setItem("cineclue:locale", JSON.stringify(code));
+    window.history.replaceState({}, "", challengePath);
+    const openTelegramLink = vi.fn();
+    vi.stubGlobal("Telegram", { WebApp: { platform: "ios", initData: "", openTelegramLink } });
+    const value: GameView = { ...finishedGame("lost"), mode: "challenge" };
+    const bot = "CineClueFixtureBot";
+    mockApi({ [challengeId]: value }, bot);
+    render(<App />);
+    const button = await screen.findByRole("button", { name: new RegExp(labels.share) });
+    const url = `https://t.me/${bot}?startapp=challenge_${challengeId}`;
+    fireEvent.click(button);
+    const grid = new URL(openTelegramLink.mock.calls[0][0]);
+    expect([...grid.searchParams]).toEqual([
+      ["url", url],
+      ["text", shareText(value, labels)],
+    ]);
+    openTelegramLink.mockClear();
+
+    fireEvent.click(screen.getByRole("radio", { name: labels.shareText }));
+    fireEvent.click(button);
+    const text = shareText(value, labels, "text");
+    if (telegramShareLink(url, text).length > telegramShareBudget) {
+      expect(openTelegramLink).not.toHaveBeenCalled();
+      expect(screen.getByText(labels.shareTooLong)).toBeTruthy();
+      const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: labels.share });
+      expect(field.value).toBe(`${url}\n${text}`);
+      field.focus();
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    } else {
+      const link = new URL(openTelegramLink.mock.calls[0][0]);
+      expect(link.origin + link.pathname).toBe("https://t.me/share/url");
+      expect([...link.searchParams]).toEqual([
+        ["url", url],
+        ["text", text],
+      ]);
+    }
+  },
+);
+
 it.each(["browser", "Mini App"])(
   "shares only the opaque challenge link in the %s",
   async (client) => {
@@ -304,6 +349,7 @@ it.each(["browser", "Mini App"])(
       vi.stubGlobal("Telegram", { WebApp: { platform: "ios", initData: "", openTelegramLink } });
     }
     renderStoredGame(finishedGame("won"), bot);
+    fireEvent.click(await screen.findByRole("radio", { name: t.shareText }));
     fireEvent.click(await screen.findByRole("button", { name: t.challengeFriend }));
 
     const deepLink = `https://t.me/${bot}?startapp=challenge_${challengeId}`;
