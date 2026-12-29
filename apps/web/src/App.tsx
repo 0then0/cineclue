@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   ArchivePage,
   DailyRecord,
@@ -64,6 +64,14 @@ type CatalogInfo = { packs: Pack[]; catalogSize: number; dataSources?: string[] 
 type Theme = "system" | "light" | "dark";
 const themeIcons: Record<Theme, string> = { system: "◐", light: "☀", dark: "☾" };
 const route = () => window.location.pathname;
+const isArchiveList = (url: string) => url === "/archive" || url === "/archive/";
+function appendArchivePage(current: ArchivePage, page: ArchivePage): ArchivePage {
+  return {
+    ...page,
+    dates: [...current.dates, ...page.dates],
+    progress: { ...current.progress, ...page.progress },
+  };
+}
 function errorMessage(e: unknown, t: Messages) {
   return e instanceof HttpError && e.code in t ? t[e.code as keyof Messages] : t.error;
 }
@@ -164,6 +172,10 @@ function GameApp({
   const activePath = useRef(path);
   const [game, setGame] = useState<GameView | null>(null);
   const [archivePage, setArchivePage] = useState<ArchivePage | null>(null);
+  const archiveOldest = useRef<string | undefined>(undefined);
+  const archiveMidnight = useRef(0);
+  const archiveScroll = useRef<number | null>(null);
+  const archiveMove = useRef<Promise<GameView> | null>(null);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
@@ -173,7 +185,7 @@ function GameApp({
   const [showHelp, setShowHelp] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const builder = path === "/challenge";
-  const archiveList = path === "/archive" || path === "/archive/";
+  const archiveList = isArchiveList(path);
   const isArchive = archiveList || path.startsWith("/archive/");
   const [createdChallenge, setCreatedChallenge] = useState<{
     path: string;
@@ -333,6 +345,12 @@ function GameApp({
   const changePath = useCallback(
     (url: string) => {
       if (url === activePath.current) return;
+      if (!url.startsWith("/archive")) {
+        archiveOldest.current = undefined;
+        archiveScroll.current = null;
+      } else if (isArchiveList(activePath.current)) {
+        archiveScroll.current = document.documentElement.scrollTop;
+      }
       activePath.current = url;
       requestId.current++;
       setPath(url);
@@ -347,6 +365,12 @@ function GameApp({
     },
     [resetResult],
   );
+  useLayoutEffect(() => {
+    if (archivePage && archiveScroll.current !== null) {
+      document.documentElement.scrollTop = archiveScroll.current;
+      archiveScroll.current = null;
+    }
+  }, [archivePage]);
   useEffect(() => {
     const listener = () => changePath(route());
     window.addEventListener("popstate", listener);
@@ -355,11 +379,11 @@ function GameApp({
   const navigate = useCallback(
     (url: string) => {
       if (url === activePath.current) return;
-      if (bridge || url.startsWith("/archive") || activePath.current.startsWith("/archive")) {
-        document.documentElement.scrollTop = 0;
-      }
+      const scrollToTop =
+        bridge || url.startsWith("/archive") || activePath.current.startsWith("/archive");
       window.history.pushState(miniAppHistoryState(), "", url);
       changePath(url);
+      if (scrollToTop) document.documentElement.scrollTop = 0;
     },
     [bridge, changePath],
   );
@@ -395,15 +419,26 @@ function GameApp({
       try {
         if (path === invalidMiniAppChallenge) throw new HttpError("challenge_unavailable");
         if (archiveList) {
-          const page = await gameApi<ArchivePage>(
-            before ? `/archive?before=${before}` : "/archive",
-          );
-          if (id === requestId.current) {
-            setArchivePage((current) => ({
-              ...page,
-              dates: before && current ? [...current.dates, ...page.dates] : page.dates,
-            }));
+          // A player can return before the last guess has committed.
+          if (archiveMove.current) await archiveMove.current.catch(() => {});
+          if (id !== requestId.current) return;
+          const fetchPage = (cursor?: string) =>
+            gameApi<ArchivePage>(cursor ? `/archive?before=${cursor}` : "/archive");
+          // Keep the first page's deadline if a request spans midnight.
+          if (!before) archiveMidnight.current = new Date().setUTCHours(24, 0, 0, 0);
+          let page = await fetchPage(before);
+          if (id !== requestId.current) return;
+          // Restore through the oldest visible date even if a UTC day rolled over.
+          const oldest = archiveOldest.current;
+          while (!before && oldest && page.nextBefore && page.nextBefore > oldest) {
+            const older = await fetchPage(page.nextBefore);
+            if (id !== requestId.current) return;
+            page = appendArchivePage(page, older);
           }
+          archiveOldest.current = page.dates.at(-1);
+          setArchivePage((current) =>
+            before && current ? appendArchivePage(current, page) : page,
+          );
           return;
         }
         const legacyUnlimited = path.startsWith("/unlimited/");
@@ -468,6 +503,11 @@ function GameApp({
         }
       } catch (e) {
         if (id === requestId.current) {
+          if (archiveList && !before) {
+            // Retry a failed refresh from the top, without offering a stale next puzzle.
+            archiveScroll.current ??= document.documentElement.scrollTop;
+            setArchivePage(null);
+          }
           const missingChallenge =
             path.startsWith("/challenge/") &&
             e instanceof HttpError &&
@@ -499,7 +539,12 @@ function GameApp({
     };
   }, [load]);
   useEffect(() => {
-    if (!player || pending || path !== "/") return;
+    if (!archivePage || pending) return;
+    const timer = window.setTimeout(() => void load(), archiveMidnight.current - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [archivePage, load, pending]);
+  useEffect(() => {
+    if (pending || (!archiveList && (!player || path !== "/"))) return;
     const resume = () => {
       if (!document.hidden) void load();
     };
@@ -509,7 +554,7 @@ function GameApp({
       document.removeEventListener("visibilitychange", resume);
       bridge?.offEvent?.("activated", resume);
     };
-  }, [bridge, load, path, pending, player]);
+  }, [archiveList, bridge, load, path, pending, player]);
   useEffect(() => {
     const controller = new AbortController();
     publicRead<CatalogInfo>("/packs", controller.signal)
@@ -561,11 +606,13 @@ function GameApp({
       challenge: `/challenges/${path.split("/")[2]}/guess`,
       unlimited: `/unlimited/${game.id}/guess`,
     }[game.mode];
+    const move = gameApi<GameView>(endpoint, {
+      movieId: movie.id,
+      ...(game.mode === "daily" || game.mode === "archive" ? { gameId: game.id } : {}),
+    });
+    if (game.mode === "archive") archiveMove.current = move;
     try {
-      const value = await gameApi<GameView>(endpoint, {
-        movieId: movie.id,
-        ...(game.mode === "daily" || game.mode === "archive" ? { gameId: game.id } : {}),
-      });
+      const value = await move;
       if (!player) persistDailyResult(value, id);
       else if (value.mode === "daily" && value.status !== "playing") setCompletedDailyId(value.id);
       if (id === requestId.current) {
@@ -577,6 +624,7 @@ function GameApp({
       if (id === requestId.current) setError(e);
       throw e;
     } finally {
+      if (archiveMove.current === move) archiveMove.current = null;
       if (id === requestId.current) setPending(false);
     }
   }
@@ -781,6 +829,12 @@ function GameApp({
     timeZone: "UTC",
   });
   const formatDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
+  const archiveLabels = {
+    unplayed: t.archiveUnplayed,
+    started: t.archiveStarted,
+    won: t.archiveWon,
+    lost: t.archiveLost,
+  };
   const unavailableChallenge = error instanceof HttpError && error.code === "challenge_unavailable";
   const displayError = sessionError ?? error;
   const busy = !ready || pending || authPending;
@@ -1040,16 +1094,38 @@ function GameApp({
                 {archivePage.dates.length === 0 ? (
                   <p>{t.archiveEmpty}</p>
                 ) : (
-                  <ol className="archive-dates">
-                    {archivePage.dates.map((day) => (
-                      <li key={day}>
-                        <a href={`/archive/${day}`} onClick={followRoute}>
-                          <time dateTime={day}>{formatDate(day)}</time>
-                          <span aria-hidden="true">›</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
+                  <>
+                    {archivePage.nextUnplayed ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => navigate(`/archive/${archivePage.nextUnplayed}`)}
+                      >
+                        {t.archiveNext}
+                      </button>
+                    ) : (
+                      <p role="status">{t.archiveAllPlayed}</p>
+                    )}
+                    <ol className="archive-dates">
+                      {archivePage.dates.map((day) => {
+                        const { status, attempts } = archivePage.progress[day];
+                        return (
+                          <li key={day}>
+                            <a href={`/archive/${day}`} onClick={followRoute}>
+                              <span>
+                                <time dateTime={day}>{formatDate(day)}</time>{" "}
+                                <small data-status={status}>
+                                  {archiveLabels[status].replace("{count}", String(attempts))}
+                                </small>
+                              </span>
+                              <span aria-hidden="true">›</span>
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </>
                 )}
                 {archivePage.nextBefore && (
                   <div className="button-row">

@@ -52,7 +52,16 @@ export type Comparison = {
 export type PublicMovie = Pick<Movie, "id" | "title" | "titles" | "originalTitle" | "releaseYear">;
 export type GuessView = { movie: PublicMovie; comparison: Comparison };
 export type DailyRecord = { date: string; won: boolean; attempts: number };
-export type ArchivePage = { dates: string[]; nextBefore: string | null };
+export type ArchiveProgress = {
+  status: "unplayed" | "started" | "won" | "lost";
+  attempts: number;
+};
+export type ArchivePage = {
+  dates: string[];
+  nextBefore: string | null;
+  progress: Record<string, ArchiveProgress>;
+  nextUnplayed: string | null;
+};
 export type RoundProgress = {
   pack: string;
   completed: number;

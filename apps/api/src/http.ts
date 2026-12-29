@@ -240,7 +240,7 @@ export function createHandler(
       }
       if (method === "GET" && path === "/api/archive") {
         const before = archiveDate.optional().parse(url.searchParams.get("before") ?? undefined);
-        return send(200, await games.archiveDates(before));
+        return send(200, await games.archiveDates(visitor, before));
       }
       const archiveRoute = path.match(/^\/api\/archive\/([^/]+)(?:\/(guess|hints))?$/);
       if (method === "POST" && archiveRoute) {

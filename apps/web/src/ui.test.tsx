@@ -541,8 +541,18 @@ it("opens dated archive pages and ignores an archive guess that returns after sw
     const responses: Record<string, unknown> = {
       "/api/packs": { packs: [], catalogSize: 1 },
       "/api/daily": playing,
-      "/api/archive": { dates: [date], nextBefore: date },
-      [`/api/archive?before=${date}`]: { dates: ["2099-10-17"], nextBefore: null },
+      "/api/archive": {
+        dates: [date],
+        nextBefore: date,
+        nextUnplayed: date,
+        progress: { [date]: { status: "unplayed", attempts: 0 } },
+      },
+      [`/api/archive?before=${date}`]: {
+        dates: ["2099-10-17"],
+        nextBefore: null,
+        nextUnplayed: date,
+        progress: { "2099-10-17": { status: "lost", attempts: 8 } },
+      },
       [`/api/archive/${date}`]: archive,
     };
     return Response.json(responses[url] ?? { movies: [publicMovie(movie)] });
@@ -553,8 +563,8 @@ it("opens dated archive pages and ignores an archive guess that returns after sw
   await screen.findByRole("combobox", { name: dictionaries.en.search });
   await user.click(screen.getByRole("button", { name: "Archive" }));
   await user.click(await screen.findByRole("button", { name: dictionaries.en.archiveMore }));
-  await screen.findByRole("link", { name: "17 October 2099" });
-  await user.click(screen.getByRole("link", { name: "20 October 2099" }));
+  await screen.findByRole("link", { name: "17 October 2099 Out of guesses" });
+  await user.click(screen.getByRole("link", { name: "20 October 2099 Unplayed" }));
   expect(window.location.pathname).toBe(`/archive/${date}`);
   const search = await screen.findByRole("combobox", { name: dictionaries.en.search });
   await user.type(search, "inter");
@@ -578,6 +588,121 @@ it("opens dated archive pages and ignores an archive guess that returns after sw
   expect(screen.getByText(dictionaries.en.emptyTitle)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: dictionaries.en.won })).toBeNull();
   expect(localStorage.getItem("cineclue:records")).toBe(history);
+});
+
+it("restores loaded archive pages and updates the next puzzle after a pending guess", async () => {
+  const t = dictionaries.en;
+  const recent = "2099-10-20";
+  const older = "2099-10-17";
+  const archive = { ...playing, mode: "archive", date: older };
+  const guess = Promise.withResolvers<Response>();
+  let started = false;
+  window.history.replaceState({}, "", "/archive");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url === "/api/archive")
+        return Response.json({
+          dates: [recent],
+          nextBefore: recent,
+          nextUnplayed: started ? null : older,
+          progress: { [recent]: { status: "won", attempts: 2 } },
+        });
+      if (url === `/api/archive?before=${recent}`)
+        return Response.json({
+          dates: [older],
+          nextBefore: null,
+          nextUnplayed: started ? null : older,
+          progress: {
+            [older]: started
+              ? { status: "started", attempts: 1 }
+              : { status: "unplayed", attempts: 0 },
+          },
+        });
+      if (url === `/api/archive/${older}`) return Response.json(archive);
+      if (url === `/api/archive/${older}/guess`) return guess.promise;
+      if (url === "/api/packs") return Response.json({ packs: [], catalogSize: 1 });
+      return Response.json({ movies: [publicMovie(movie)] });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: t.archiveNext }));
+  expect(window.location.pathname).toBe(`/archive/${older}`);
+  await user.click(screen.getByRole("button", { name: t.archive }));
+  await user.click(await screen.findByRole("button", { name: t.archiveMore }));
+  await user.click(await screen.findByRole("link", { name: "17 October 2099 Unplayed" }));
+  await user.type(await screen.findByRole("combobox", { name: t.search }), "inter");
+  await user.click(await screen.findByRole("option", { name: /Interstellar/ }));
+  await user.click(screen.getByRole("button", { name: t.archive }));
+  await act(async () => {
+    started = true;
+    guess.resolve(
+      Response.json({
+        ...archive,
+        guesses: [{ movie: publicMovie(movie), comparison: compareMovies(movie, movie) }],
+      }),
+    );
+  });
+  await screen.findByText(t.archiveAllPlayed);
+  expect(screen.queryByRole("button", { name: t.archiveNext })).toBeNull();
+  expect(screen.getByRole("link", { name: "20 October 2099 Solved" })).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "17 October 2099 Started · 1 of 8 guesses used" })
+      .getAttribute("href"),
+  ).toBe(`/archive/${older}`);
+});
+
+it("refreshes the open archive at UTC midnight and when returning from another tab", async () => {
+  const t = dictionaries.en;
+  const today = "2099-10-21";
+  const older = "2099-10-19";
+  let started = false;
+  window.history.replaceState({}, "", "/archive");
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    vi.setSystemTime(new Date(`${today}T23:59:59.500Z`));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/session") return Response.json({ player: null });
+        if (url === `/api/archive/${older}`)
+          return Response.json({ ...playing, mode: "archive", date: older });
+        if (url !== "/api/archive") return Response.json({ packs: [], catalogSize: 1 });
+        const past = new Date().toISOString().slice(0, 10) > today;
+        const unplayed = { status: "unplayed", attempts: 0 };
+        return Response.json({
+          dates: past ? [today, older] : [older],
+          nextBefore: null,
+          nextUnplayed: past && !started ? today : older,
+          progress: {
+            [older]: unplayed,
+            ...(past && { [today]: started ? { status: "started", attempts: 1 } : unplayed }),
+          },
+        });
+      }),
+    );
+    await act(async () => {
+      render(<App />);
+    });
+    expect(screen.getAllByRole("link", { name: /Unplayed/ })).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.getByRole("link", { name: "21 October 2099 Unplayed" })).toBeTruthy();
+    started = true;
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(screen.getByRole("link", { name: /21 October 2099 Started/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: t.archiveNext }));
+    });
+    expect(window.location.pathname).toBe(`/archive/${older}`);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("loads Daily before a pending initial archive session returns", async () => {

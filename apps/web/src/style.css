@@ -604,12 +604,16 @@ h1::before {
 .attempt-track .solved {
   background: var(--success);
 }
+.archive-puzzles > .primary,
+.archive-puzzles > p {
+  margin-bottom: 14px;
+}
 .archive-puzzles > p {
   color: var(--muted);
 }
 .archive-dates {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
   gap: 10px;
   list-style: none;
   margin: 0;
@@ -630,6 +634,21 @@ h1::before {
 .archive-dates a:hover {
   border-color: var(--ink);
   background: var(--miss);
+}
+.archive-dates small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+}
+.archive-dates [data-status="started"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.archive-dates [data-status="won"] {
+  color: var(--success);
+}
+.archive-dates [data-status="lost"] {
+  color: var(--danger);
 }
 .archive-return {
   font-size: 13px;

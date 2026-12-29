@@ -4,6 +4,7 @@ import { normalizeCountry } from "../../../packages/game-engine/src/countries.ts
 import { createHint, hintAllowance } from "../../../packages/game-engine/src/hints.ts";
 import {
   type ArchivePage,
+  type ArchiveProgress,
   compareMovies,
   type DailyRecord,
   type Difficulty,
@@ -191,14 +192,46 @@ export class Games {
     );
     return rows;
   }
-  async archiveDates(before?: string): Promise<ArchivePage> {
+  async archiveDates(visitor: string, before?: string): Promise<ArchivePage> {
     const today = utcDate();
-    const { rows } = await pool.query<{ date: string }>(
-      "SELECT to_char(puzzle_date,'YYYY-MM-DD') date FROM daily_puzzle WHERE puzzle_date < $1::date ORDER BY puzzle_date DESC LIMIT $2",
-      [before && before < today ? before : today, archivePageSize + 1],
+    // Both reads share a snapshot. Only the visible page needs exact guess counts.
+    const { rows } = await pool.query<{
+      entries: (ArchiveProgress & { date: string })[];
+      next_unplayed: string | null;
+    }>(
+      `WITH archive AS NOT MATERIALIZED (
+         SELECT p.puzzle_date, s.id AS game_id, s.status
+         FROM daily_puzzle p
+         LEFT JOIN game_session s ON s.archive_puzzle_id = p.id AND s.visitor_id = $1
+         WHERE p.puzzle_date < $2::date
+       ), page AS (
+         SELECT * FROM archive WHERE puzzle_date < $3::date
+         ORDER BY puzzle_date DESC LIMIT $4
+       ), progress AS (
+         SELECT to_char(p.puzzle_date, 'YYYY-MM-DD') AS date,
+                CASE WHEN count(g.ordinal) = 0 THEN 'unplayed'
+                     WHEN p.status = 'playing' THEN 'started' ELSE p.status END AS status,
+                count(g.ordinal) AS attempts
+         FROM page p LEFT JOIN guess g ON g.game_id = p.game_id
+         GROUP BY p.puzzle_date, p.status
+       )
+       SELECT coalesce(json_agg(progress ORDER BY date DESC), '[]') AS entries,
+              (SELECT to_char(a.puzzle_date, 'YYYY-MM-DD') FROM archive a
+               WHERE NOT EXISTS (SELECT 1 FROM guess g WHERE g.game_id = a.game_id)
+               ORDER BY a.puzzle_date DESC LIMIT 1) AS next_unplayed
+       FROM progress`,
+      [visitor, today, before ?? today, archivePageSize + 1],
     );
-    const dates = rows.slice(0, archivePageSize).map((r) => r.date);
-    return { dates, nextBefore: rows.length > archivePageSize ? dates[archivePageSize - 1] : null };
+    const { entries, next_unplayed } = rows[0];
+    const page = entries.slice(0, archivePageSize);
+    return {
+      dates: page.map((entry) => entry.date),
+      nextBefore: entries.length > archivePageSize ? page[archivePageSize - 1].date : null,
+      progress: Object.fromEntries(
+        page.map(({ date, status, attempts }) => [date, { status, attempts }]),
+      ),
+      nextUnplayed: next_unplayed,
+    };
   }
   async archive(date: string, visitor: string): Promise<GameView> {
     requirePastDate(date);

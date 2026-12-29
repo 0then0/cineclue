@@ -25,10 +25,26 @@ The session ID prevents a tab from submitting yesterday's guess into today's puz
 
 ## Archive
 
-- `GET /archive` lists saved puzzle dates strictly before the current UTC day, most recent first. It returns `{ "dates": ["2026-10-21"], "nextBefore": null }` with at most 30 dates per response. When `nextBefore` is a date, pass it as `?before=YYYY-MM-DD` to fetch dates strictly earlier than that cursor.
+- `GET /archive` lists up to 30 saved puzzle dates strictly before the current UTC day, most recent first. When `nextBefore` is a date, pass it as `?before=YYYY-MM-DD` to fetch dates strictly earlier than that cursor.
 - `POST /archive/{date}` accepts `{}` and returns the visitor's archive session. Opening the same date again restores that session, including completed results. The date must already have a saved Daily puzzle and be earlier than today in UTC.
 - `POST /archive/{date}/guess` submits `{ "movieId": "Q25188", "gameId": "<session UUID>" }` and returns the updated archive session.
 - `POST /archive/{date}/hints` submits `{ "kind": "decade", "gameId": "<session UUID>" }` and returns the updated archive session with the redeemed hint.
+
+The list uses the same visitor cookie and, when signed in, Telegram identity as the archive game. It uses `Cache-Control: no-store`, creates no game sessions and contains no movie data, hints or session IDs. This example shows an archive with two puzzles.
+
+```json
+{
+  "dates": ["2026-10-21", "2026-10-18"],
+  "nextBefore": null,
+  "progress": {
+    "2026-10-21": { "status": "started", "attempts": 2 },
+    "2026-10-18": { "status": "unplayed", "attempts": 0 }
+  },
+  "nextUnplayed": "2026-10-18"
+}
+```
+
+`progress` covers only the returned dates. Zero guesses means `unplayed`, even after opening a puzzle. A game with guesses is `started` until it ends as `won` or `lost`. `attempts` counts submitted guesses. `nextUnplayed` is the newest saved past date with zero Archive guesses across all pages, independent of `before`. It is `null` when every puzzle has guesses or the archive is empty. An empty archive returns `dates: []`, `progress: {}` and both date pointers set to `null`.
 
 Dates use the calendar format `YYYY-MM-DD`. Archive moves require a session owned by this visitor for the requested date and mode. A mismatched session returns `404 not_found`. Opening today, a future date or a date with no puzzle returns `404 archive_unavailable`. Archive sessions remain playable after 00:00 UTC. Daily and Archive keep separate progress even for the same puzzle.
 

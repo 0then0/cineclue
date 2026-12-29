@@ -7,6 +7,7 @@ published versions; unreleased changes do not imply a production deployment.
 
 ### Added
 
+- See which Archive puzzles are unplayed, in progress, solved or out of guesses. Resume a puzzle by date or jump to the newest unplayed one across all pages.
 - Share a spoiler-free result as a grid or a screen-reader-friendly text summary of each guess in all four game modes.
 - Play through a themed Unlimited collection without repeats. Guests and signed-in players can resume their guesses and hints separately for each collection and difficulty.
 - Track completed games and wins. Once you finish a round or a remaining film becomes unavailable, you can start a new round.

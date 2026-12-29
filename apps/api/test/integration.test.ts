@@ -495,7 +495,17 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
       expect(dailyProgress.data.guesses).toHaveLength(1);
       const listing = await request("/archive", visitor);
       expect(listing.r.headers.get("cache-control")).toBe("no-store");
-      expect(listing.data).toEqual({ dates: [yesterday, older], nextBefore: null });
+      const unplayed = { status: "unplayed", attempts: 0 };
+      expect(listing.data).toEqual({
+        dates: [yesterday, older],
+        nextBefore: null,
+        progress: { [yesterday]: unplayed, [older]: unplayed },
+        nextUnplayed: yesterday,
+      });
+      const games = new Games(catalog, "test-secret-at-least-32-characters");
+      const records = () => games.dailyRecords(visitor.split("=")[1]);
+      const before = await records();
+      expect(before).toEqual([{ date: yesterday, won: true, attempts: 1 }]);
       for (const unavailable of [today, tomorrow, "2000-06-19"]) {
         const result = await request(`/archive/${unavailable}`, visitor, {});
         expect(result.r.status).toBe(404);
@@ -548,6 +558,12 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
         expect(move.data).not.toHaveProperty("answer");
       }
       expect((await open()).data.guesses).toHaveLength(3);
+      expect((await request("/archive", visitor)).data).toEqual({
+        ...listing.data,
+        progress: { [yesterday]: { status: "started", attempts: 3 }, [older]: unplayed },
+        nextUnplayed: older,
+      });
+      expect((await request("/archive", otherVisitor)).data).toEqual(listing.data);
 
       vi.setSystemTime(new Date(`${tomorrow}T00:00:00.000Z`));
       const hint = await request(`${archived}/hints`, visitor, { gameId: game.id, kind: "decade" });
@@ -565,6 +581,17 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
         answer: { id: target.id, runtime: snapshot.runtime },
       });
       expect((await open()).data).toEqual(win.data);
+      expect(await records()).toEqual(before);
+      expect((await request("/archive", visitor)).data).toEqual({
+        dates: [today, yesterday, older],
+        nextBefore: null,
+        progress: {
+          [today]: unplayed,
+          [yesterday]: { status: "won", attempts: 4 },
+          [older]: unplayed,
+        },
+        nextUnplayed: today,
+      });
       expect((await request(archived, otherVisitor, {})).data).toEqual(anotherGame);
       expect((await request(`/archive/${older}`, visitor, {})).data).toEqual(anotherDate);
       const stale = await request("/daily/guess", visitor, {
@@ -601,7 +628,12 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date(`${date}T00:00:00Z`));
-      expect((await request("/archive", visitor)).data).toEqual({ dates: [], nextBefore: null });
+      expect((await request("/archive", visitor)).data).toEqual({
+        dates: [],
+        nextBefore: null,
+        progress: {},
+        nextUnplayed: null,
+      });
       await pool.query(
         "INSERT INTO daily_puzzle(puzzle_date,target_id) SELECT $1::date - days, $2 FROM generate_series(1,32) AS days",
         [date, catalog.movies[0].id],
@@ -613,9 +645,70 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
       expect(first.dates).toEqual([...first.dates].sort().reverse());
       expect((await request(`/archive?before=${first.nextBefore}`, visitor)).data).toEqual({
         dates: ["1999-01-29", "1999-01-28"],
+        progress: {
+          "1999-01-29": { status: "unplayed", attempts: 0 },
+          "1999-01-28": { status: "unplayed", attempts: 0 },
+        },
+        nextUnplayed: "1999-02-28",
         nextBefore: null,
       });
       expect((await request("/archive?before=1999-02-29", visitor)).r.status).toBe(400);
+      expect(
+        (
+          await pool.query("SELECT id FROM game_session WHERE visitor_id=$1", [
+            visitor.split("=")[1],
+          ])
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("finds the newest unplayed archive puzzle across gaps and pages until all are started", async () => {
+    const visitor = cookie();
+    const [target, ...misses] = catalog.movies.slice(0, 9);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("1998-06-01T00:00:00Z"));
+      const { rows } = await pool.query<{ date: string }>(
+        `INSERT INTO daily_puzzle(puzzle_date,target_id)
+         SELECT DATE '1998-06-01' - days, $1 FROM generate_series(1,69,2) AS days
+         RETURNING to_char(puzzle_date, 'YYYY-MM-DD') AS date`,
+        [target.id],
+      );
+      const dates = rows
+        .map((row) => row.date)
+        .sort()
+        .reverse();
+      const play = async (date: string, guesses: typeof misses) => {
+        const path = `/archive/${date}`;
+        const { data } = await request(path, visitor, {});
+        for (const movie of guesses) {
+          const result = await request(`${path}/guess`, visitor, {
+            gameId: data.id,
+            movieId: movie.id,
+          });
+          expect(result.r.status).toBe(200);
+        }
+      };
+      await play(dates[0], misses);
+      for (const date of dates.slice(1, 30)) await play(date, [target]);
+      await play(dates[30], []);
+      const first = (await request("/archive", visitor)).data;
+      expect(first.dates).toEqual(dates.slice(0, 30));
+      expect(first.nextBefore).toBe(dates[29]);
+      expect(first.progress[dates[0]]).toEqual({ status: "lost", attempts: 8 });
+      expect(first.progress[dates[1]]).toEqual({ status: "won", attempts: 1 });
+      expect(first.progress).not.toHaveProperty(dates[30]);
+      expect(first.nextUnplayed).toBe(dates[30]);
+      expect((await request("/archive", cookie())).data.nextUnplayed).toBe(dates[0]);
+      await play(dates[30], [misses[0]]);
+      const second = (await request(`/archive?before=${first.nextBefore}`, visitor)).data;
+      expect(second.dates).toEqual(dates.slice(30));
+      expect(second.progress[dates[30]]).toEqual({ status: "started", attempts: 1 });
+      expect(second.nextUnplayed).toBe(dates[31]);
+      for (const date of dates.slice(31)) await play(date, [misses[0]]);
+      expect((await request("/archive", visitor)).data.nextUnplayed).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -1462,6 +1555,13 @@ describe.skipIf(!enabled)("API + disposable PostgreSQL", () => {
         movieId: target.id,
       });
       expect(archiveWin.data.status).toBe("won");
+      const archive = (await first("/archive")).data;
+      expect(archive.progress[archiveDate]).toEqual({ status: "won", attempts: 1 });
+      expect(archive.nextUnplayed).toBe(winDate);
+      expect((await request("/archive", visitor)).data.progress[archiveDate]).toEqual({
+        status: "unplayed",
+        attempts: 0,
+      });
       const challenge = (await first("/challenges", { movieId: target.id })).data;
       const challengeWin = await first(`/challenges/${challenge.id}/guess`, { movieId: target.id });
       expect(challengeWin.data.status).toBe("won");
