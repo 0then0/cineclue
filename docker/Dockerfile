@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS base
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
 FROM base AS build
@@ -15,7 +15,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/game-engine/package.json packages/game-engine/package.json
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
-FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS runtime
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001 STATIC_ROOT=/app/apps/web/dist
 COPY --from=production-deps --chown=node:node /app/node_modules ./node_modules
